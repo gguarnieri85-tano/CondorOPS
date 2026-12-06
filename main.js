@@ -1,4 +1,4 @@
-// CondorOPS - Main logic
+// CondorOPS - Main logic (Admin mode)
 const STORAGE_KEY = 'condorops_data_v1';
 let memoryStorage = null;
 function isLocalStorageAvailable() {
@@ -36,9 +36,6 @@ async function save() {
     if(state.bases.length) await supabase.from('bases').upsert(state.bases);
     if(state.aircraft.length) await supabase.from('aircraft').upsert(state.aircraft);
     if(state.pilots.length) await supabase.from('pilots').upsert(state.pilots);
-    if(state.missions.length) await supabase.from('missions').upsert(state.missions);
-    if(state.pireps.length) await supabase.from('pireps').upsert(state.pireps);
-    if(state.events.length) await supabase.from('events').upsert(state.events);
   } catch(e){ console.error(e); }
 }
 async function seedData() {
@@ -51,7 +48,6 @@ async function seedData() {
     {id:'A1',type:'F-16C',registration:'CND-001',base:'LETO',hours:1240,status:'available',lat:40.4967,lon:-3.4459}
   ];
   state.pilots = [{id:'P1',name:'Cap. García',callsign:'Viper',qualifications:['F-16C'],currency:'2026-06-15',rank:'Capitán'}];
-  state.events = [{id:'E1',title:'Ejercicio',date:'2026-12-15',type:'ejercicio'}];
   await save();
 }
 
@@ -65,7 +61,7 @@ const pageTitle = document.getElementById('page-title');
 
 function render(page){
   document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active', b.dataset.page===page));
-  const titles={dashboard:'Dashboard',bases:'Bases',aircraft:'Aeronaves',pilots:'Pilotos',missions:'Misiones',pireps:'PIREPs',briefing:'Briefing',calendar:'Calendario'};
+  const titles={dashboard:'Dashboard',bases:'Bases Aéreas',aircraft:'Aeronaves',pilots:'Pilotos',missions:'Misiones',pireps:'PIREPs',briefing:'Briefing',calendar:'Calendario'};
   pageTitle.textContent = titles[page]||page;
   if(page==='dashboard') renderDashboard();
   if(page==='bases') renderBases();
@@ -84,37 +80,222 @@ function renderDashboard(){
       <div class="stat"><div class="label">Aeronaves</div><div class="value">${state.aircraft.length}</div></div>
       <div class="stat"><div class="label">Pilotos</div><div class="value">${state.pilots.length}</div></div>
     </div>
-    <div class="card"><h2>Mapa</h2><div id="map" style="height:480px"></div></div>
+    <div class="card"><h2>Mapa de Situación</h2><div id="map" style="height:480px"></div></div>
   `;
   setTimeout(()=>{
     if(window.maplibregl){
       const map = new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/dark',center:[-3.7,40.4],zoom:5});
       state.bases.forEach(b=>{
-        new maplibregl.Marker().setLngLat([b.lon,b.lat]).setPopup(new maplibregl.Popup().setHTML(b.name)).addTo(map);
+        const count = getAircraftAtBase(b.icao).length;
+        new maplibregl.Marker({color:'#3b82f6'})
+          .setLngLat([b.lon,b.lat])
+          .setPopup(new maplibregl.Popup().setHTML(`<b>${b.icao}</b><br>${b.name}<br>${count} aeronaves`))
+          .addTo(map);
       });
     }
   },100);
 }
 
+// ========== BASES (ADMIN) ==========
 function renderBases(){
-  content.innerHTML = `<div class="card"><table><thead><tr><th>ICAO</th><th>Nombre</th><th>Aeronaves</th></tr></thead><tbody>
-    ${state.bases.map(b=>`<tr><td>${b.icao}</td><td>${b.name}</td><td>${getAircraftAtBase(b.icao).length}</td></tr>`).join('')}
-  </tbody></table></div>`;
+  content.innerHTML = `
+    <div style="display:flex;justify-content:space-between;margin-bottom:16px">
+      <h2 style="margin:0">Bases Aéreas</h2>
+      <button class="btn" onclick="openBaseModal()">+ Nueva Base</button>
+    </div>
+    <div class="card">
+      <table>
+        <thead><tr><th>ICAO</th><th>Nombre</th><th>País</th><th>Aeronaves</th><th></th></tr></thead>
+        <tbody>
+          ${state.bases.map(b=>`
+            <tr>
+              <td><strong>${b.icao}</strong></td>
+              <td>${b.name}</td>
+              <td>${b.country||'-'}</td>
+              <td>${getAircraftAtBase(b.icao).length}</td>
+              <td>
+                <button class="btn btn-sm" onclick="openBaseModal('${b.id}')">Editar</button>
+                <button class="btn btn-sm btn-danger" onclick="deleteBase('${b.id}')">Borrar</button>
+              </td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
 }
+function openBaseModal(id=null){
+  const b = id ? state.bases.find(x=>x.id===id) : null;
+  document.getElementById('modal-content').innerHTML = `
+    <h2>${b?'Editar':'Nueva'} Base</h2>
+    <input id="b-icao" placeholder="ICAO" value="${b?.icao||''}" maxlength="4" style="text-transform:uppercase">
+    <input id="b-name" placeholder="Nombre" value="${b?.name||''}">
+    <input id="b-country" placeholder="País" value="${b?.country||''}">
+    <div class="form-row">
+      <input id="b-lat" type="number" step="any" placeholder="Latitud" value="${b?.lat||''}">
+      <input id="b-lon" type="number" step="any" placeholder="Longitud" value="${b?.lon||''}">
+    </div>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn" onclick="saveBase('${id||''}')">Guardar</button>
+      <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
+    </div>`;
+  document.getElementById('modal').classList.add('active');
+}
+function saveBase(id){
+  const icao=document.getElementById('b-icao').value.toUpperCase().trim();
+  const name=document.getElementById('b-name').value.trim();
+  const country=document.getElementById('b-country').value.trim();
+  const lat=parseFloat(document.getElementById('b-lat').value);
+  const lon=parseFloat(document.getElementById('b-lon').value);
+  if(!icao||icao.length!==4||!name||isNaN(lat)||isNaN(lon)) return alert('Datos incompletos');
+  if(id){
+    const b=state.bases.find(x=>x.id===id);
+    Object.assign(b,{icao,name,country,lat,lon});
+  } else {
+    state.bases.push({id:uid(),icao,name,country,lat,lon});
+  }
+  save(); closeModal(); render('bases');
+}
+function deleteBase(id){
+  if(!confirm('Borrar esta base?')) return;
+  state.bases=state.bases.filter(b=>b.id!==id);
+  save(); render('bases');
+}
+
+// ========== AERONAVES (ADMIN) ==========
 function renderAircraft(){
-  content.innerHTML = `<div class="card"><table><thead><tr><th>Matrícula</th><th>Tipo</th><th>Base</th><th>Horas</th></tr></thead><tbody>
-    ${state.aircraft.map(a=>`<tr><td>${a.registration}</td><td>${a.type}</td><td>${a.base}</td><td>${a.hours}</td></tr>`).join('')}
-  </tbody></table></div>`;
+  content.innerHTML = `
+    <div style="display:flex;justify-content:space-between;margin-bottom:16px">
+      <h2 style="margin:0">Flota</h2>
+      <button class="btn" onclick="openAircraftModal()">+ Nueva Aeronave</button>
+    </div>
+    <div class="card">
+      <table>
+        <thead><tr><th>Matrícula</th><th>Tipo</th><th>Base</th><th>Horas</th><th>Estado</th><th></th></tr></thead>
+        <tbody>
+          ${state.aircraft.map(a=>`
+            <tr>
+              <td><strong>${a.registration}</strong></td>
+              <td>${a.type}</td>
+              <td>${a.base}</td>
+              <td>${a.hours}</td>
+              <td><span class="badge ${a.status==='available'?'badge-green':'badge-yellow'}">${a.status}</span></td>
+              <td>
+                <button class="btn btn-sm" onclick="openAircraftModal('${a.id}')">Editar</button>
+                <button class="btn btn-sm btn-danger" onclick="deleteAircraft('${a.id}')">Borrar</button>
+              </td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
 }
+function openAircraftModal(id=null){
+  const a = id ? state.aircraft.find(x=>x.id===id) : null;
+  document.getElementById('modal-content').innerHTML = `
+    <h2>${a?'Editar':'Nueva'} Aeronave</h2>
+    <input id="a-reg" placeholder="Matrícula" value="${a?.registration||''}">
+    <input id="a-type" placeholder="Tipo (F-16C, C-130J...)" value="${a?.type||''}">
+    <select id="a-base">${state.bases.map(b=>`<option value="${b.icao}" ${a?.base===b.icao?'selected':''}>${b.icao} - ${b.name}</option>`).join('')}</select>
+    <input id="a-hours" type="number" step="0.1" placeholder="Horas" value="${a?.hours||0}">
+    <select id="a-status">
+      <option value="available" ${a?.status==='available'?'selected':''}>Disponible</option>
+      <option value="maintenance" ${a?.status==='maintenance'?'selected':''}>Mantenimiento</option>
+    </select>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn" onclick="saveAircraft('${id||''}')">Guardar</button>
+      <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
+    </div>`;
+  document.getElementById('modal').classList.add('active');
+}
+function saveAircraft(id){
+  const registration=document.getElementById('a-reg').value.trim();
+  const type=document.getElementById('a-type').value.trim();
+  const base=document.getElementById('a-base').value;
+  const hours=parseFloat(document.getElementById('a-hours').value)||0;
+  const status=document.getElementById('a-status').value;
+  if(!registration||!type) return alert('Datos incompletos');
+  const baseObj=getBase(base);
+  if(id){
+    const a=state.aircraft.find(x=>x.id===id);
+    Object.assign(a,{registration,type,base,hours,status,lat:baseObj?.lat,lon:baseObj?.lon});
+  } else {
+    state.aircraft.push({id:uid(),registration,type,base,hours,status,lat:baseObj?.lat||0,lon:baseObj?.lon||0});
+  }
+  save(); closeModal(); render('aircraft');
+}
+function deleteAircraft(id){
+  if(!confirm('Borrar esta aeronave?')) return;
+  state.aircraft=state.aircraft.filter(a=>a.id!==id);
+  save(); render('aircraft');
+}
+
+// ========== PILOTOS (ADMIN) ==========
 function renderPilots(){
-  content.innerHTML = `<div class="card"><table><thead><tr><th>Nombre</th><th>Callsign</th><th>Rango</th></tr></thead><tbody>
-    ${state.pilots.map(p=>`<tr><td>${p.name}</td><td>${p.callsign}</td><td>${p.rank}</td></tr>`).join('')}
-  </tbody></table></div>`;
+  content.innerHTML = `
+    <div style="display:flex;justify-content:space-between;margin-bottom:16px">
+      <h2 style="margin:0">Pilotos</h2>
+      <button class="btn" onclick="openPilotModal()">+ Nuevo Piloto</button>
+    </div>
+    <div class="card">
+      <table>
+        <thead><tr><th>Nombre</th><th>Callsign</th><th>Rango</th><th>Habilitaciones</th><th></th></tr></thead>
+        <tbody>
+          ${state.pilots.map(p=>`
+            <tr>
+              <td>${p.name}</td>
+              <td><strong>${p.callsign}</strong></td>
+              <td>${p.rank}</td>
+              <td>${(p.qualifications||[]).join(', ')}</td>
+              <td>
+                <button class="btn btn-sm" onclick="openPilotModal('${p.id}')">Editar</button>
+                <button class="btn btn-sm btn-danger" onclick="deletePilot('${p.id}')">Borrar</button>
+              </td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
 }
+function openPilotModal(id=null){
+  const p = id ? state.pilots.find(x=>x.id===id) : null;
+  document.getElementById('modal-content').innerHTML = `
+    <h2>${p?'Editar':'Nuevo'} Piloto</h2>
+    <input id="p-name" placeholder="Nombre" value="${p?.name||''}">
+    <input id="p-callsign" placeholder="Callsign" value="${p?.callsign||''}">
+    <input id="p-rank" placeholder="Rango" value="${p?.rank||''}">
+    <input id="p-quals" placeholder="Habilitaciones (separadas por coma)" value="${(p?.qualifications||[]).join(', ')}">
+    <input id="p-currency" type="date" value="${p?.currency||''}">
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn" onclick="savePilot('${id||''}')">Guardar</button>
+      <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
+    </div>`;
+  document.getElementById('modal').classList.add('active');
+}
+function savePilot(id){
+  const name=document.getElementById('p-name').value.trim();
+  const callsign=document.getElementById('p-callsign').value.trim();
+  const rank=document.getElementById('p-rank').value.trim();
+  const qualifications=document.getElementById('p-quals').value.split(',').map(s=>s.trim()).filter(Boolean);
+  const currency=document.getElementById('p-currency').value;
+  if(!name||!callsign) return alert('Datos incompletos');
+  if(id){
+    const p=state.pilots.find(x=>x.id===id);
+    Object.assign(p,{name,callsign,rank,qualifications,currency});
+  } else {
+    state.pilots.push({id:uid(),name,callsign,rank,qualifications,currency});
+  }
+  save(); closeModal(); render('pilots');
+}
+function deletePilot(id){
+  if(!confirm('Borrar este piloto?')) return;
+  state.pilots=state.pilots.filter(p=>p.id!==id);
+  save(); render('pilots');
+}
+
 function renderMissions(){ content.innerHTML = '<div class="card"><p>Generador de misiones (próximamente)</p></div>'; }
 function renderPireps(){ content.innerHTML = '<div class="card"><p>PIREPs (próximamente)</p></div>'; }
-function renderBriefing(){ content.innerHTML = '<div class="card"><p>Briefing / Kneeboard (requiere servidor local)</p></div>'; }
+function renderBriefing(){ content.innerHTML = '<div class="card"><p>Briefing / Kneeboard</p></div>'; }
 function renderCalendar(){ content.innerHTML = '<div class="card"><div id="calendar"></div></div>'; }
+
+function closeModal(){ document.getElementById('modal').classList.remove('active'); }
+document.getElementById('modal').addEventListener('click', e=>{ if(e.target.id==='modal') closeModal(); });
 
 document.querySelectorAll('.nav button').forEach(btn=>{
   btn.addEventListener('click',()=>render(btn.dataset.page));
