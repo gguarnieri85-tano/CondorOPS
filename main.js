@@ -1,4 +1,13 @@
-// CondorOPS - Main logic (Admin mode)
+// CondorOPS - Main logic with roles
+function canEdit(type) {
+  if (!currentUser) return false;
+  const perms = getRolePermissions(currentUser.role);
+  if (type === 'bases') return perms.editBases;
+  if (type === 'aircraft') return perms.editAircraft;
+  if (type === 'pilots') return perms.editPilots;
+  return false;
+}
+
 const STORAGE_KEY = 'condorops_data_v1';
 let memoryStorage = null;
 function isLocalStorageAvailable() {
@@ -31,6 +40,7 @@ async function load() {
   }
 }
 async function save() {
+  if (!canEdit('bases') && !canEdit('aircraft') && !canEdit('pilots')) return;
   safeSetItem(STORAGE_KEY, JSON.stringify(state));
   try {
     if(state.bases.length) await supabase.from('bases').upsert(state.bases);
@@ -96,16 +106,16 @@ function renderDashboard(){
   },100);
 }
 
-// ========== BASES (ADMIN) ==========
 function renderBases(){
+  const admin = canEdit('bases');
   content.innerHTML = `
     <div style="display:flex;justify-content:space-between;margin-bottom:16px">
       <h2 style="margin:0">Bases Aéreas</h2>
-      <button class="btn" onclick="openBaseModal()">+ Nueva Base</button>
+      ${admin ? '<button class="btn" onclick="openBaseModal()">+ Nueva Base</button>' : ''}
     </div>
     <div class="card">
       <table>
-        <thead><tr><th>ICAO</th><th>Nombre</th><th>País</th><th>Aeronaves</th><th></th></tr></thead>
+        <thead><tr><th>ICAO</th><th>Nombre</th><th>País</th><th>Aeronaves</th>${admin?'<th></th>':''}</tr></thead>
         <tbody>
           ${state.bases.map(b=>`
             <tr>
@@ -113,16 +123,14 @@ function renderBases(){
               <td>${b.name}</td>
               <td>${b.country||'-'}</td>
               <td>${getAircraftAtBase(b.icao).length}</td>
-              <td>
-                <button class="btn btn-sm" onclick="openBaseModal('${b.id}')">Editar</button>
-                <button class="btn btn-sm btn-danger" onclick="deleteBase('${b.id}')">Borrar</button>
-              </td>
+              ${admin ? `<td><button class="btn btn-sm" onclick="openBaseModal('${b.id}')">Editar</button> <button class="btn btn-sm btn-danger" onclick="deleteBase('${b.id}')">Borrar</button></td>` : ''}
             </tr>`).join('')}
         </tbody>
       </table>
     </div>`;
 }
 function openBaseModal(id=null){
+  if(!canEdit('bases')) return alert('Sin permisos');
   const b = id ? state.bases.find(x=>x.id===id) : null;
   document.getElementById('modal-content').innerHTML = `
     <h2>${b?'Editar':'Nueva'} Base</h2>
@@ -140,6 +148,7 @@ function openBaseModal(id=null){
   document.getElementById('modal').classList.add('active');
 }
 function saveBase(id){
+  if(!canEdit('bases')) return;
   const icao=document.getElementById('b-icao').value.toUpperCase().trim();
   const name=document.getElementById('b-name').value.trim();
   const country=document.getElementById('b-country').value.trim();
@@ -155,21 +164,22 @@ function saveBase(id){
   save(); closeModal(); render('bases');
 }
 function deleteBase(id){
+  if(!canEdit('bases')) return;
   if(!confirm('Borrar esta base?')) return;
   state.bases=state.bases.filter(b=>b.id!==id);
   save(); render('bases');
 }
 
-// ========== AERONAVES (ADMIN) ==========
 function renderAircraft(){
+  const admin = canEdit('aircraft');
   content.innerHTML = `
     <div style="display:flex;justify-content:space-between;margin-bottom:16px">
       <h2 style="margin:0">Flota</h2>
-      <button class="btn" onclick="openAircraftModal()">+ Nueva Aeronave</button>
+      ${admin ? '<button class="btn" onclick="openAircraftModal()">+ Nueva Aeronave</button>' : ''}
     </div>
     <div class="card">
       <table>
-        <thead><tr><th>Matrícula</th><th>Tipo</th><th>Base</th><th>Horas</th><th>Estado</th><th></th></tr></thead>
+        <thead><tr><th>Matrícula</th><th>Tipo</th><th>Base</th><th>Horas</th><th>Estado</th>${admin?'<th></th>':''}</tr></thead>
         <tbody>
           ${state.aircraft.map(a=>`
             <tr>
@@ -178,21 +188,19 @@ function renderAircraft(){
               <td>${a.base}</td>
               <td>${a.hours}</td>
               <td><span class="badge ${a.status==='available'?'badge-green':'badge-yellow'}">${a.status}</span></td>
-              <td>
-                <button class="btn btn-sm" onclick="openAircraftModal('${a.id}')">Editar</button>
-                <button class="btn btn-sm btn-danger" onclick="deleteAircraft('${a.id}')">Borrar</button>
-              </td>
+              ${admin ? `<td><button class="btn btn-sm" onclick="openAircraftModal('${a.id}')">Editar</button> <button class="btn btn-sm btn-danger" onclick="deleteAircraft('${a.id}')">Borrar</button></td>` : ''}
             </tr>`).join('')}
         </tbody>
       </table>
     </div>`;
 }
 function openAircraftModal(id=null){
+  if(!canEdit('aircraft')) return alert('Sin permisos');
   const a = id ? state.aircraft.find(x=>x.id===id) : null;
   document.getElementById('modal-content').innerHTML = `
     <h2>${a?'Editar':'Nueva'} Aeronave</h2>
     <input id="a-reg" placeholder="Matrícula" value="${a?.registration||''}">
-    <input id="a-type" placeholder="Tipo (F-16C, C-130J...)" value="${a?.type||''}">
+    <input id="a-type" placeholder="Tipo" value="${a?.type||''}">
     <select id="a-base">${state.bases.map(b=>`<option value="${b.icao}" ${a?.base===b.icao?'selected':''}>${b.icao} - ${b.name}</option>`).join('')}</select>
     <input id="a-hours" type="number" step="0.1" placeholder="Horas" value="${a?.hours||0}">
     <select id="a-status">
@@ -206,6 +214,7 @@ function openAircraftModal(id=null){
   document.getElementById('modal').classList.add('active');
 }
 function saveAircraft(id){
+  if(!canEdit('aircraft')) return;
   const registration=document.getElementById('a-reg').value.trim();
   const type=document.getElementById('a-type').value.trim();
   const base=document.getElementById('a-base').value;
@@ -222,21 +231,22 @@ function saveAircraft(id){
   save(); closeModal(); render('aircraft');
 }
 function deleteAircraft(id){
+  if(!canEdit('aircraft')) return;
   if(!confirm('Borrar esta aeronave?')) return;
   state.aircraft=state.aircraft.filter(a=>a.id!==id);
   save(); render('aircraft');
 }
 
-// ========== PILOTOS (ADMIN) ==========
 function renderPilots(){
+  const admin = canEdit('pilots');
   content.innerHTML = `
     <div style="display:flex;justify-content:space-between;margin-bottom:16px">
       <h2 style="margin:0">Pilotos</h2>
-      <button class="btn" onclick="openPilotModal()">+ Nuevo Piloto</button>
+      ${admin ? '<button class="btn" onclick="openPilotModal()">+ Nuevo Piloto</button>' : ''}
     </div>
     <div class="card">
       <table>
-        <thead><tr><th>Nombre</th><th>Callsign</th><th>Rango</th><th>Habilitaciones</th><th></th></tr></thead>
+        <thead><tr><th>Nombre</th><th>Callsign</th><th>Rango</th><th>Habilitaciones</th>${admin?'<th></th>':''}</tr></thead>
         <tbody>
           ${state.pilots.map(p=>`
             <tr>
@@ -244,23 +254,21 @@ function renderPilots(){
               <td><strong>${p.callsign}</strong></td>
               <td>${p.rank}</td>
               <td>${(p.qualifications||[]).join(', ')}</td>
-              <td>
-                <button class="btn btn-sm" onclick="openPilotModal('${p.id}')">Editar</button>
-                <button class="btn btn-sm btn-danger" onclick="deletePilot('${p.id}')">Borrar</button>
-              </td>
+              ${admin ? `<td><button class="btn btn-sm" onclick="openPilotModal('${p.id}')">Editar</button> <button class="btn btn-sm btn-danger" onclick="deletePilot('${p.id}')">Borrar</button></td>` : ''}
             </tr>`).join('')}
         </tbody>
       </table>
     </div>`;
 }
 function openPilotModal(id=null){
+  if(!canEdit('pilots')) return alert('Sin permisos');
   const p = id ? state.pilots.find(x=>x.id===id) : null;
   document.getElementById('modal-content').innerHTML = `
     <h2>${p?'Editar':'Nuevo'} Piloto</h2>
     <input id="p-name" placeholder="Nombre" value="${p?.name||''}">
     <input id="p-callsign" placeholder="Callsign" value="${p?.callsign||''}">
     <input id="p-rank" placeholder="Rango" value="${p?.rank||''}">
-    <input id="p-quals" placeholder="Habilitaciones (separadas por coma)" value="${(p?.qualifications||[]).join(', ')}">
+    <input id="p-quals" placeholder="Habilitaciones (coma)" value="${(p?.qualifications||[]).join(', ')}">
     <input id="p-currency" type="date" value="${p?.currency||''}">
     <div style="display:flex;gap:8px;margin-top:12px">
       <button class="btn" onclick="savePilot('${id||''}')">Guardar</button>
@@ -269,6 +277,7 @@ function openPilotModal(id=null){
   document.getElementById('modal').classList.add('active');
 }
 function savePilot(id){
+  if(!canEdit('pilots')) return;
   const name=document.getElementById('p-name').value.trim();
   const callsign=document.getElementById('p-callsign').value.trim();
   const rank=document.getElementById('p-rank').value.trim();
@@ -284,6 +293,7 @@ function savePilot(id){
   save(); closeModal(); render('pilots');
 }
 function deletePilot(id){
+  if(!canEdit('pilots')) return;
   if(!confirm('Borrar este piloto?')) return;
   state.pilots=state.pilots.filter(p=>p.id!==id);
   save(); render('pilots');
