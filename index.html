@@ -6,13 +6,14 @@
 <title>CondorOPS</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.css" />
-<link rel="stylesheet" href="style.css?v=20261206b" />
+<link rel="stylesheet" href="style.css?v=20261206c" />
 </head>
 <body>
 <div id="login-overlay">
   <div id="login-box">
     <h2>Condor<span style="color:var(--accent)">OPS</span></h2>
-    <p>Introduce la contraseña para acceder</p>
+    <p>Introduce usuario y contraseña</p>
+    <input type="text" id="login-user" placeholder="Usuario (admin / piloto / visor)" autocomplete="username" style="margin-bottom:8px" />
     <input type="password" id="login-pass" placeholder="Contraseña" autocomplete="current-password" />
     <div id="login-error"></div>
     <button class="btn" style="width:100%" onclick="checkPassword()">Entrar</button>
@@ -34,7 +35,7 @@
     </nav>
   </aside>
   <main class="main">
-    <header class="header"><h1 id="page-title">Dashboard</h1><span class="badge badge-blue">ADMIN</span></header>
+    <header class="header"><h1 id="page-title">Dashboard</h1><span id="user-role" class="badge badge-blue">-</span></header>
     <div class="content" id="content"></div>
   </main>
 </div>
@@ -43,6 +44,6 @@
 <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
-<script src="app.js?v=20261206b"></script>
+<script src="app.js?v=20261206c"></script>
 </body>
 </html>
