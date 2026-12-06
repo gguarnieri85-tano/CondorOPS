@@ -6,7 +6,7 @@
 <title>CondorOPS</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.css" />
-<link rel="stylesheet" href="style.css?v=20261206d" />
+<link rel="stylesheet" href="style.css?v=20261206e" />
 </head>
 <body>
 <div id="login-overlay">
@@ -18,10 +18,15 @@
       <option value="piloto">Piloto</option>
       <option value="visor">Visor</option>
     </select>
-    <input type="password" id="login-pass" placeholder="Contraseña" autocomplete="current-password" />
+    <div style="position:relative">
+      <input type="password" id="login-pass" placeholder="Contraseña" autocomplete="current-password" style="padding-right:40px" />
+      <button type="button" onclick="togglePass()" style="position:absolute;right:8px;top:8px;background:none;border:none;color:#94a3b8;cursor:pointer;font-size:0.85rem">👁</button>
+    </div>
     <div id="login-error"></div>
     <button class="btn" style="width:100%" onclick="checkPassword()">Entrar</button>
-    <div id="debug-info" style="margin-top:12px;font-size:0.75rem;color:#94a3b8"></div>
+    <div id="debug-info" style="margin-top:12px;font-size:0.75rem;color:#94a3b8">
+      Admin: condor2027<br>Piloto: vuelo2027<br>Visor: ver2027
+    </div>
   </div>
 </div>
 <div class="app" id="main-app" style="display:none">
@@ -48,6 +53,6 @@
 <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
-<script src="app.js?v=20261206d"></script>
+<script src="app.js?v=20261206e"></script>
 </body>
 </html>
