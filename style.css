@@ -69,12 +69,17 @@ input, select, textarea {
 .fc-theme-standard td, .fc-theme-standard th { border-color: var(--panel-border); }
 .fc .fc-daygrid-day-number { color: var(--text); }
 #login-overlay {
-  position: fixed; inset: 0; background: var(--bg); z-index: 9999;
+  position: fixed; inset: 0; z-index: 9999;
   display: flex; align-items: center; justify-content: center;
+  background: url('login-bg.jpg') center/cover no-repeat;
+  background-color: #0f1419;
 }
 #login-box {
-  background: var(--panel); border: 1px solid var(--panel-border);
+  background: rgba(26, 35, 50, 0.88);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--panel-border);
   border-radius: 16px; padding: 40px; width: 100%; max-width: 380px; text-align: center;
+  box-shadow: 0 20px 40px rgba(0,0,0,0.4);
 }
 #login-box h2 { margin-bottom: 8px; }
 #login-box p { color: var(--text-muted); margin-bottom: 24px; font-size: 0.9rem; }
