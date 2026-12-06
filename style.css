@@ -71,7 +71,7 @@ input, select, textarea {
 #login-overlay {
   position: fixed; inset: 0; z-index: 9999;
   display: flex; align-items: center; justify-content: center;
-  background: url('login-bg.jpg') center/cover no-repeat;
+  background: url('workspaceartifactslogin-bg.jpg') center/cover no-repeat;
   background-color: #0f1419;
 }
 #login-box {
