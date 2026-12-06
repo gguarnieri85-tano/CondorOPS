@@ -1,8 +1,20 @@
 // ==================== SUPABASE ====================
-// Reemplaza con tus datos de Supabase
 const SUPABASE_URL = 'https://mpduysslxglfmskwshqk.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_1RKylfjNI5QBf2Ed_e4LvA_k1sbK7aO';
 const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+// DEBUG visible en la pantalla de login
+document.addEventListener('DOMContentLoaded', () => {
+  const debug = document.getElementById('debug-info');
+  if (debug) {
+    const keyOk = SUPABASE_KEY && SUPABASE_KEY.length > 20;
+    debug.innerHTML = `
+      URL: ${SUPABASE_URL ? 'OK' : 'FALTA'}<br>
+      Key: ${keyOk ? 'OK (' + SUPABASE_KEY.length + ' chars)' : 'FALTA o corta'}<br>
+      Supabase client: ${typeof supabase !== 'undefined' ? 'OK' : 'ERROR'}
+    `;
+  }
+});
 
 // ==================== DATOS ====================
 const STORAGE_KEY = 'condorops_data_v1';
@@ -724,45 +736,6 @@ function renderCalendar() {
       events: state.events.map(e => ({ title: e.title, start: e.date, backgroundColor: e.type === 'transporte' ? '#10b981' : '#3b82f6' })),
       headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek' }
     });
-    calendar.render();
-  }, 50);
-}
-
-// MODAL
-function closeModal() { document.getElementById('modal').classList.remove('active'); }
-document.getElementById('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
-
-// NAVEGACIÓN
-document.querySelectorAll('.nav button').forEach(btn => {
-  btn.addEventListener('click', () => render(btn.dataset.page));
-});
-
-// LOGIN
-const APP_PASSWORD = 'condor2027';
-function checkPassword() {
-  const input = document.getElementById('login-pass');
-  const err = document.getElementById('login-error');
-  if (input.value === APP_PASSWORD) {
-    document.getElementById('login-overlay').style.display = 'none';
-    document.getElementById('main-app').style.display = 'flex';
-    startApp();
-  } else {
-    err.textContent = 'Contraseña incorrecta';
-    input.value = '';
-    input.focus();
-  }
-}
-document.getElementById('login-pass').addEventListener('keydown', e => {
-  if (e.key === 'Enter') checkPassword();
-});
-
-// INIT
-function startApp() {
-  (async () => {
-    await load();
-    render('dashboard');
-  })();
-}
     calendar.render();
   }, 50);
 }
