@@ -763,3 +763,42 @@ function startApp() {
     render('dashboard');
   })();
 }
+    calendar.render();
+  }, 50);
+}
+
+// MODAL
+function closeModal() { document.getElementById('modal').classList.remove('active'); }
+document.getElementById('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+
+// NAVEGACIÓN
+document.querySelectorAll('.nav button').forEach(btn => {
+  btn.addEventListener('click', () => render(btn.dataset.page));
+});
+
+// LOGIN
+const APP_PASSWORD = 'condor2027';
+function checkPassword() {
+  const input = document.getElementById('login-pass');
+  const err = document.getElementById('login-error');
+  if (input.value === APP_PASSWORD) {
+    document.getElementById('login-overlay').style.display = 'none';
+    document.getElementById('main-app').style.display = 'flex';
+    startApp();
+  } else {
+    err.textContent = 'Contraseña incorrecta';
+    input.value = '';
+    input.focus();
+  }
+}
+document.getElementById('login-pass').addEventListener('keydown', e => {
+  if (e.key === 'Enter') checkPassword();
+});
+
+// INIT
+function startApp() {
+  (async () => {
+    await load();
+    render('dashboard');
+  })();
+}
