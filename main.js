@@ -1,4 +1,4 @@
-// CondorOPS - Main logic with roles + ICAO auto-lookup
+// CondorOPS - Main logic
 function canEdit(type) {
   if (!currentUser) return false;
   const perms = getRolePermissions(currentUser.role);
@@ -18,8 +18,8 @@ function safeGetItem(k) { if(!useLocalStorage) return memoryStorage; try{return 
 function safeSetItem(k,v) { memoryStorage=v; if(!useLocalStorage) return; try{localStorage.setItem(k,v)}catch{} }
 
 let state = { bases:[], aircraft:[], pilots:[], missions:[], pireps:[], events:[] };
+let airportsCache = null;
 
-// Country name to flag emoji
 function countryFlag(country) {
   if (!country) return '';
   const map = {
@@ -30,15 +30,52 @@ function countryFlag(country) {
     'Brazil':'BR','Argentina':'AR','Chile':'CL','Australia':'AU','Japan':'JP',
     'China':'CN','India':'IN','South Africa':'ZA','Egypt':'EG','Morocco':'MA'
   };
-  const code = map[country] || country.slice(0,2).toUpperCase();
+  const code = map[country] || (country.length===2 ? country : country.slice(0,2).toUpperCase());
   if (code.length !== 2) return '';
   return String.fromCodePoint(...[...code].map(c => 0x1F1E6 + c.charCodeAt(0) - 65));
 }
 
+async function loadAirportsCache() {
+  if (airportsCache) return airportsCache;
+  try {
+    const res = await fetch('https://davidmegginson.github.io/ourairports-data/airports.csv');
+    const text = await res.text();
+    const lines = text.split('\n');
+    const header = lines[0].split(',').map(h => h.replace(/"/g,''));
+    const icaoIdx = header.indexOf('icao_code');
+    const latIdx = header.indexOf('latitude_deg');
+    const lonIdx = header.indexOf('longitude_deg');
+    const nameIdx = header.indexOf('name');
+    const countryIdx = header.indexOf('iso_country');
+    airportsCache = {};
+    for (let i = 1; i < lines.length; i++) {
+      const cols = lines[i].split(',').map(c => c.replace(/"/g,''));
+      const icao = cols[icaoIdx];
+      if (icao && icao.length === 4) {
+        airportsCache[icao] = {
+          lat: parseFloat(cols[latIdx]),
+          lon: parseFloat(cols[lonIdx]),
+          name: cols[nameIdx],
+          country: cols[countryIdx]
+        };
+      }
+    }
+    console.log('Airports cache loaded:', Object.keys(airportsCache).length);
+  } catch (e) {
+    console.error('Failed to load airports', e);
+  }
+  return airportsCache;
+}
+
 async function lookupICAO(icao) {
+  await loadAirportsCache();
+  if (airportsCache && airportsCache[icao]) {
+    return airportsCache[icao];
+  }
+  // Fallback
   try {
     const res = await fetch(`https://rotatepilot.com/api/v1/airport/${icao}`);
-    if (!res.ok) throw new Error();
+    if (!res.ok) return null;
     const data = await res.json();
     return {
       lat: data.coordinates?.lat,
@@ -46,10 +83,7 @@ async function lookupICAO(icao) {
       country: data.country,
       name: data.name
     };
-  } catch (e) {
-    console.error('ICAO lookup failed', e);
-    return null;
-  }
+  } catch { return null; }
 }
 
 async function load() {
@@ -83,13 +117,10 @@ async function save() {
 }
 async function seedData() {
   state.bases = [
-    {id:'LEMD',icao:'LEMD',name:'Madrid-Barajas',lat:40.4719,lon:-3.5626,country:'Spain'},
-    {id:'LEZL',icao:'LEZL',name:'Sevilla',lat:37.4180,lon:-5.8931,country:'Spain'},
-    {id:'LETO',icao:'LETO',name:'Madrid-Torrejón',lat:40.4967,lon:-3.4459,country:'Spain'}
+    {id:'LEMD',icao:'LEMD',name:'Madrid-Barajas',lat:40.4719,lon:-3.5626,country:'ES'},
+    {id:'SAEZ',icao:'SAEZ',name:'Ezeiza',lat:-34.8222,lon:-58.5358,country:'AR'}
   ];
-  state.aircraft = [
-    {id:'A1',type:'F-16C',registration:'CND-001',base:'LETO',hours:1240,status:'available',lat:40.4967,lon:-3.4459}
-  ];
+  state.aircraft = [{id:'A1',type:'F-16C',registration:'CND-001',base:'LEMD',hours:1240,status:'available',lat:40.4719,lon:-3.5626}];
   state.pilots = [{id:'P1',name:'Cap. García',callsign:'Viper',qualifications:['F-16C'],currency:'2026-06-15',rank:'Capitán'}];
   await save();
 }
@@ -123,22 +154,58 @@ function renderDashboard(){
       <div class="stat"><div class="label">Aeronaves</div><div class="value">${state.aircraft.length}</div></div>
       <div class="stat"><div class="label">Pilotos</div><div class="value">${state.pilots.length}</div></div>
     </div>
-    <div class="card"><h2>Mapa de Situación</h2><div id="map" style="height:480px"></div></div>
+    <div class="card"><h2>Mapa de Situación <button class="btn btn-sm" style="float:right" onclick="loadAirportsOnMap()">Cargar Aeropuertos</button></h2><div id="map" style="height:520px"></div></div>
   `;
-  setTimeout(()=>{
-    if(window.maplibregl){
-      const map = new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/dark',center:[-3.7,40.4],zoom:5});
-      state.bases.forEach(b=>{
-        const count = getAircraftAtBase(b.icao).length;
-        const flag = countryFlag(b.country);
-        new maplibregl.Marker({color:'#3b82f6'})
-          .setLngLat([b.lon,b.lat])
-          .setPopup(new maplibregl.Popup().setHTML(`<b>${flag} ${b.icao}</b><br>${b.name}<br>${count} aeronaves`))
-          .addTo(map);
-      });
-    }
-  },100);
+  setTimeout(initMap, 50);
 }
+
+let mapInstance = null;
+let airportMarkers = [];
+function initMap() {
+  if (mapInstance) mapInstance.remove();
+  mapInstance = new maplibregl.Map({
+    container: 'map',
+    style: 'https://tiles.openfreemap.org/styles/liberty',
+    center: [-3.7, 40.4],
+    zoom: 4
+  });
+  mapInstance.addControl(new maplibregl.NavigationControl());
+  // Bases propias
+  state.bases.forEach(b => {
+    const count = getAircraftAtBase(b.icao).length;
+    const flag = countryFlag(b.country);
+    const el = document.createElement('div');
+    el.innerHTML = `<div style="background:#1e40af;color:white;padding:4px 8px;border-radius:8px;font-size:11px;font-weight:bold;border:2px solid white">${flag} ${b.icao}<br>${count} ac</div>`;
+    new maplibregl.Marker({ element: el })
+      .setLngLat([b.lon, b.lat])
+      .setPopup(new maplibregl.Popup().setHTML(`<b>${flag} ${b.name}</b><br>ICAO: ${b.icao}<br>Aeronaves: ${count}`))
+      .addTo(mapInstance);
+  });
+}
+
+async function loadAirportsOnMap() {
+  await loadAirportsCache();
+  if (!airportsCache || !mapInstance) return;
+  airportMarkers.forEach(m => m.remove());
+  airportMarkers = [];
+  const bounds = mapInstance.getBounds();
+  let count = 0;
+  for (const [icao, apt] of Object.entries(airportsCache)) {
+    if (count > 300) break;
+    if (apt.lat >= bounds.getSouth() && apt.lat <= bounds.getNorth() &&
+        apt.lon >= bounds.getWest() && apt.lon <= bounds.getEast()) {
+      const el = document.createElement('div');
+      el.innerHTML = `<div style="background:#059669;color:white;width:8px;height:8px;border-radius:50%;border:1px solid white" title="${icao}"></div>`;
+      const m = new maplibregl.Marker({ element: el })
+        .setLngLat([apt.lon, apt.lat])
+        .setPopup(new maplibregl.Popup().setHTML(`<b>${icao}</b><br>${apt.name}<br>${apt.country}`))
+        .addTo(mapInstance);
+      airportMarkers.push(m);
+      count++;
+    }
+  }
+}
+window.loadAirportsOnMap = loadAirportsOnMap;
 
 function renderBases(){
   const admin = canEdit('bases');
@@ -186,13 +253,12 @@ async function lookupBaseICAO() {
   const icao = document.getElementById('b-icao').value.toUpperCase().trim();
   const status = document.getElementById('icao-status');
   if (icao.length !== 4) { status.textContent = ''; pendingICAO = null; return; }
-  status.textContent = 'Buscando...';
+  status.textContent = 'Buscando en OurAirports...';
   const data = await lookupICAO(icao);
   if (data && data.lat) {
     pendingICAO = { icao, ...data };
     const flag = countryFlag(data.country);
     status.innerHTML = `${flag} ${data.name || icao} — ${data.country || ''} (${data.lat.toFixed(3)}, ${data.lon.toFixed(3)})`;
-    // Auto-fill name if empty
     const nameInput = document.getElementById('b-name');
     if (!nameInput.value) nameInput.value = data.name || icao;
   } else {
