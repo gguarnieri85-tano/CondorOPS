@@ -1,4 +1,4 @@
-// CondorOPS - Main logic with roles
+// CondorOPS - Main logic with roles + ICAO auto-lookup
 function canEdit(type) {
   if (!currentUser) return false;
   const perms = getRolePermissions(currentUser.role);
@@ -18,6 +18,39 @@ function safeGetItem(k) { if(!useLocalStorage) return memoryStorage; try{return 
 function safeSetItem(k,v) { memoryStorage=v; if(!useLocalStorage) return; try{localStorage.setItem(k,v)}catch{} }
 
 let state = { bases:[], aircraft:[], pilots:[], missions:[], pireps:[], events:[] };
+
+// Country name to flag emoji
+function countryFlag(country) {
+  if (!country) return '';
+  const map = {
+    'Spain':'ES','España':'ES','United States':'US','USA':'US','France':'FR','Germany':'DE',
+    'Italy':'IT','United Kingdom':'GB','UK':'GB','Portugal':'PT','Netherlands':'NL',
+    'Belgium':'BE','Sweden':'SE','Norway':'NO','Denmark':'DK','Finland':'FI',
+    'Poland':'PL','Greece':'GR','Turkey':'TR','Canada':'CA','Mexico':'MX',
+    'Brazil':'BR','Argentina':'AR','Chile':'CL','Australia':'AU','Japan':'JP',
+    'China':'CN','India':'IN','South Africa':'ZA','Egypt':'EG','Morocco':'MA'
+  };
+  const code = map[country] || country.slice(0,2).toUpperCase();
+  if (code.length !== 2) return '';
+  return String.fromCodePoint(...[...code].map(c => 0x1F1E6 + c.charCodeAt(0) - 65));
+}
+
+async function lookupICAO(icao) {
+  try {
+    const res = await fetch(`https://rotatepilot.com/api/v1/airport/${icao}`);
+    if (!res.ok) throw new Error();
+    const data = await res.json();
+    return {
+      lat: data.coordinates?.lat,
+      lon: data.coordinates?.lon,
+      country: data.country,
+      name: data.name
+    };
+  } catch (e) {
+    console.error('ICAO lookup failed', e);
+    return null;
+  }
+}
 
 async function load() {
   try {
@@ -50,9 +83,9 @@ async function save() {
 }
 async function seedData() {
   state.bases = [
-    {id:'LEMD',icao:'LEMD',name:'Madrid-Barajas',lat:40.4719,lon:-3.5626,country:'España'},
-    {id:'LEZL',icao:'LEZL',name:'Sevilla',lat:37.4180,lon:-5.8931,country:'España'},
-    {id:'LETO',icao:'LETO',name:'Madrid-Torrejón',lat:40.4967,lon:-3.4459,country:'España'}
+    {id:'LEMD',icao:'LEMD',name:'Madrid-Barajas',lat:40.4719,lon:-3.5626,country:'Spain'},
+    {id:'LEZL',icao:'LEZL',name:'Sevilla',lat:37.4180,lon:-5.8931,country:'Spain'},
+    {id:'LETO',icao:'LETO',name:'Madrid-Torrejón',lat:40.4967,lon:-3.4459,country:'Spain'}
   ];
   state.aircraft = [
     {id:'A1',type:'F-16C',registration:'CND-001',base:'LETO',hours:1240,status:'available',lat:40.4967,lon:-3.4459}
@@ -97,9 +130,10 @@ function renderDashboard(){
       const map = new maplibregl.Map({container:'map',style:'https://tiles.openfreemap.org/styles/dark',center:[-3.7,40.4],zoom:5});
       state.bases.forEach(b=>{
         const count = getAircraftAtBase(b.icao).length;
+        const flag = countryFlag(b.country);
         new maplibregl.Marker({color:'#3b82f6'})
           .setLngLat([b.lon,b.lat])
-          .setPopup(new maplibregl.Popup().setHTML(`<b>${b.icao}</b><br>${b.name}<br>${count} aeronaves`))
+          .setPopup(new maplibregl.Popup().setHTML(`<b>${flag} ${b.icao}</b><br>${b.name}<br>${count} aeronaves`))
           .addTo(map);
       });
     }
@@ -117,49 +151,75 @@ function renderBases(){
       <table>
         <thead><tr><th>ICAO</th><th>Nombre</th><th>País</th><th>Aeronaves</th>${admin?'<th></th>':''}</tr></thead>
         <tbody>
-          ${state.bases.map(b=>`
-            <tr>
+          ${state.bases.map(b=>{
+            const flag = countryFlag(b.country);
+            return `<tr>
               <td><strong>${b.icao}</strong></td>
-              <td>${b.name}</td>
-              <td>${b.country||'-'}</td>
+              <td>${flag} ${b.name}</td>
+              <td>${flag} ${b.country||'-'}</td>
               <td>${getAircraftAtBase(b.icao).length}</td>
               ${admin ? `<td><button class="btn btn-sm" onclick="openBaseModal('${b.id}')">Editar</button> <button class="btn btn-sm btn-danger" onclick="deleteBase('${b.id}')">Borrar</button></td>` : ''}
-            </tr>`).join('')}
+            </tr>`;
+          }).join('')}
         </tbody>
       </table>
     </div>`;
 }
+
 function openBaseModal(id=null){
   if(!canEdit('bases')) return alert('Sin permisos');
   const b = id ? state.bases.find(x=>x.id===id) : null;
   document.getElementById('modal-content').innerHTML = `
     <h2>${b?'Editar':'Nueva'} Base</h2>
-    <input id="b-icao" placeholder="ICAO" value="${b?.icao||''}" maxlength="4" style="text-transform:uppercase">
-    <input id="b-name" placeholder="Nombre" value="${b?.name||''}">
-    <input id="b-country" placeholder="País" value="${b?.country||''}">
-    <div class="form-row">
-      <input id="b-lat" type="number" step="any" placeholder="Latitud" value="${b?.lat||''}">
-      <input id="b-lon" type="number" step="any" placeholder="Longitud" value="${b?.lon||''}">
-    </div>
+    <input id="b-icao" placeholder="Código ICAO (4 letras)" value="${b?.icao||''}" maxlength="4" style="text-transform:uppercase" oninput="lookupBaseICAO()">
+    <input id="b-name" placeholder="Nombre de la base (manual)" value="${b?.name||''}">
+    <div id="icao-status" style="font-size:0.85rem;color:var(--text-muted);min-height:20px;margin-bottom:8px"></div>
     <div style="display:flex;gap:8px;margin-top:12px">
       <button class="btn" onclick="saveBase('${id||''}')">Guardar</button>
       <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
     </div>`;
   document.getElementById('modal').classList.add('active');
 }
+
+let pendingICAO = null;
+async function lookupBaseICAO() {
+  const icao = document.getElementById('b-icao').value.toUpperCase().trim();
+  const status = document.getElementById('icao-status');
+  if (icao.length !== 4) { status.textContent = ''; pendingICAO = null; return; }
+  status.textContent = 'Buscando...';
+  const data = await lookupICAO(icao);
+  if (data && data.lat) {
+    pendingICAO = { icao, ...data };
+    const flag = countryFlag(data.country);
+    status.innerHTML = `${flag} ${data.name || icao} — ${data.country || ''} (${data.lat.toFixed(3)}, ${data.lon.toFixed(3)})`;
+    // Auto-fill name if empty
+    const nameInput = document.getElementById('b-name');
+    if (!nameInput.value) nameInput.value = data.name || icao;
+  } else {
+    pendingICAO = null;
+    status.textContent = 'No encontrado. Verifica el código ICAO.';
+  }
+}
+window.lookupBaseICAO = lookupBaseICAO;
+
 function saveBase(id){
   if(!canEdit('bases')) return;
-  const icao=document.getElementById('b-icao').value.toUpperCase().trim();
-  const name=document.getElementById('b-name').value.trim();
-  const country=document.getElementById('b-country').value.trim();
-  const lat=parseFloat(document.getElementById('b-lat').value);
-  const lon=parseFloat(document.getElementById('b-lon').value);
-  if(!icao||icao.length!==4||!name||isNaN(lat)||isNaN(lon)) return alert('Datos incompletos');
-  if(id){
-    const b=state.bases.find(x=>x.id===id);
-    Object.assign(b,{icao,name,country,lat,lon});
+  const icao = document.getElementById('b-icao').value.toUpperCase().trim();
+  const name = document.getElementById('b-name').value.trim();
+  if (!icao || icao.length !== 4 || !name) return alert('ICAO (4 letras) y nombre son obligatorios');
+  if (!pendingICAO && !id) return alert('Espera a que se localice el aeropuerto');
+
+  const lat = pendingICAO?.lat || (id ? state.bases.find(x=>x.id===id)?.lat : null);
+  const lon = pendingICAO?.lon || (id ? state.bases.find(x=>x.id===id)?.lon : null);
+  const country = pendingICAO?.country || (id ? state.bases.find(x=>x.id===id)?.country : '');
+
+  if (isNaN(lat) || isNaN(lon)) return alert('No se pudo obtener la ubicación');
+
+  if (id) {
+    const b = state.bases.find(x=>x.id===id);
+    Object.assign(b, { icao, name, country, lat, lon });
   } else {
-    state.bases.push({id:uid(),icao,name,country,lat,lon});
+    state.bases.push({ id: uid(), icao, name, country, lat, lon });
   }
   save(); closeModal(); render('bases');
 }
@@ -304,7 +364,7 @@ function renderPireps(){ content.innerHTML = '<div class="card"><p>PIREPs (próx
 function renderBriefing(){ content.innerHTML = '<div class="card"><p>Briefing / Kneeboard</p></div>'; }
 function renderCalendar(){ content.innerHTML = '<div class="card"><div id="calendar"></div></div>'; }
 
-function closeModal(){ document.getElementById('modal').classList.remove('active'); }
+function closeModal(){ document.getElementById('modal').classList.remove('active'); pendingICAO = null; }
 document.getElementById('modal').addEventListener('click', e=>{ if(e.target.id==='modal') closeModal(); });
 
 document.querySelectorAll('.nav button').forEach(btn=>{
