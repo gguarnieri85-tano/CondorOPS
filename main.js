@@ -41,7 +41,7 @@ async function loadAirportsCache() {
     const res = await fetch('https://davidmegginson.github.io/ourairports-data/airports.csv');
     const text = await res.text();
     const lines = text.split('\n');
-    const header = lines[0].split(',').map(h => h.replace(/"/g,''));
+    const header = lines[0].split(',').map(h => h.replace(/\"/g,''));
     const icaoIdx = header.indexOf('icao_code');
     const latIdx = header.indexOf('latitude_deg');
     const lonIdx = header.indexOf('longitude_deg');
@@ -49,7 +49,7 @@ async function loadAirportsCache() {
     const countryIdx = header.indexOf('iso_country');
     airportsCache = {};
     for (let i = 1; i < lines.length; i++) {
-      const cols = lines[i].split(',').map(c => c.replace(/"/g,''));
+      const cols = lines[i].split(',').map(c => c.replace(/\"/g,''));
       const icao = cols[icaoIdx];
       if (icao && icao.length === 4) {
         airportsCache[icao] = {
@@ -72,7 +72,6 @@ async function lookupICAO(icao) {
   if (airportsCache && airportsCache[icao]) {
     return airportsCache[icao];
   }
-  // Fallback
   try {
     const res = await fetch(`https://rotatepilot.com/api/v1/airport/${icao}`);
     if (!res.ok) return null;
@@ -87,6 +86,7 @@ async function lookupICAO(icao) {
 }
 
 async function load() {
+  // 1. Always try database first
   try {
     const [b,a,p,m,pr,e] = await Promise.all([
       supabase.from('bases').select('*'),
@@ -96,25 +96,56 @@ async function load() {
       supabase.from('pireps').select('*'),
       supabase.from('events').select('*')
     ]);
-    state.bases = b.data||[]; state.aircraft=a.data||[]; state.pilots=p.data||[];
-    state.missions=m.data||[]; state.pireps=pr.data||[]; state.events=e.data||[];
-    if(state.bases.length===0) await seedData();
+    const hasDBData = (b.data && b.data.length) || (a.data && a.data.length) || (p.data && p.data.length);
+    if (hasDBData) {
+      state.bases = b.data || [];
+      state.aircraft = a.data || [];
+      state.pilots = p.data || [];
+      state.missions = m.data || [];
+      state.pireps = pr.data || [];
+      state.events = e.data || [];
+      console.log('Loaded from database:', state.bases.length, 'bases');
+      return;
+    }
   } catch(err) {
-    console.error(err);
-    const raw = safeGetItem(STORAGE_KEY);
-    if(raw) try{state=JSON.parse(raw)}catch{}
-    if(!state.bases.length) seedData();
+    console.warn('Database load failed, trying localStorage', err);
+  }
+
+  // 2. Fallback to localStorage
+  const raw = safeGetItem(STORAGE_KEY);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed.bases && parsed.bases.length) {
+        state = parsed;
+        console.log('Loaded from localStorage');
+        return;
+      }
+    } catch {}
+  }
+
+  // 3. Only seed if completely empty (first time)
+  console.log('No data found, seeding initial data');
+  await seedData();
+}
+
+async function save() {
+  // Always save to localStorage
+  safeSetItem(STORAGE_KEY, JSON.stringify(state));
+
+  // Save to database if user can edit
+  if (!canEdit('bases') && !canEdit('aircraft') && !canEdit('pilots')) return;
+
+  try {
+    if (state.bases.length) await supabase.from('bases').upsert(state.bases);
+    if (state.aircraft.length) await supabase.from('aircraft').upsert(state.aircraft);
+    if (state.pilots.length) await supabase.from('pilots').upsert(state.pilots);
+    console.log('Saved to database');
+  } catch(e) {
+    console.error('Save failed', e);
   }
 }
-async function save() {
-  if (!canEdit('bases') && !canEdit('aircraft') && !canEdit('pilots')) return;
-  safeSetItem(STORAGE_KEY, JSON.stringify(state));
-  try {
-    if(state.bases.length) await supabase.from('bases').upsert(state.bases);
-    if(state.aircraft.length) await supabase.from('aircraft').upsert(state.aircraft);
-    if(state.pilots.length) await supabase.from('pilots').upsert(state.pilots);
-  } catch(e){ console.error(e); }
-}
+
 async function seedData() {
   state.bases = [
     {id:'LEMD',icao:'LEMD',name:'Madrid-Barajas',lat:40.4719,lon:-3.5626,country:'ES'},
@@ -170,7 +201,6 @@ function initMap() {
     zoom: 4
   });
   mapInstance.addControl(new maplibregl.NavigationControl());
-  // Bases propias
   state.bases.forEach(b => {
     const count = getAircraftAtBase(b.icao).length;
     const flag = countryFlag(b.country);
