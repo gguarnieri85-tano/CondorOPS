@@ -86,7 +86,6 @@ async function lookupICAO(icao) {
 }
 
 async function load() {
-  // 1. Always try database first
   try {
     const [b,a,p,m,pr,e] = await Promise.all([
       supabase.from('bases').select('*'),
@@ -111,7 +110,6 @@ async function load() {
     console.warn('Database load failed, trying localStorage', err);
   }
 
-  // 2. Fallback to localStorage
   const raw = safeGetItem(STORAGE_KEY);
   if (raw) {
     try {
@@ -124,22 +122,18 @@ async function load() {
     } catch {}
   }
 
-  // 3. Only seed if completely empty (first time)
   console.log('No data found, seeding initial data');
   await seedData();
 }
 
 async function save() {
-  // Always save to localStorage
   safeSetItem(STORAGE_KEY, JSON.stringify(state));
-
-  // Save to database if user can edit
   if (!canEdit('bases') && !canEdit('aircraft') && !canEdit('pilots')) return;
-
   try {
     if (state.bases.length) await supabase.from('bases').upsert(state.bases);
     if (state.aircraft.length) await supabase.from('aircraft').upsert(state.aircraft);
     if (state.pilots.length) await supabase.from('pilots').upsert(state.pilots);
+    if (state.events.length) await supabase.from('events').upsert(state.events);
     console.log('Saved to database');
   } catch(e) {
     console.error('Save failed', e);
@@ -458,7 +452,86 @@ function deletePilot(id){
 function renderMissions(){ content.innerHTML = '<div class="card"><p>Generador de misiones (próximamente)</p></div>'; }
 function renderPireps(){ content.innerHTML = '<div class="card"><p>PIREPs (próximamente)</p></div>'; }
 function renderBriefing(){ content.innerHTML = '<div class="card"><p>Briefing / Kneeboard</p></div>'; }
-function renderCalendar(){ content.innerHTML = '<div class="card"><div id="calendar"></div></div>'; }
+
+function renderCalendar(){
+  content.innerHTML = `
+    <div style="display:flex;justify-content:space-between;margin-bottom:16px">
+      <h2 style="margin:0">Calendario de Eventos</h2>
+      <button class="btn" onclick="openEventModal()">+ Nuevo Evento</button>
+    </div>
+    <div class="card"><div id="calendar"></div></div>
+  `;
+  setTimeout(initCalendar, 50);
+}
+
+function initCalendar() {
+  const el = document.getElementById('calendar');
+  if (!el || !window.FullCalendar) return;
+  const calendar = new FullCalendar.Calendar(el, {
+    initialView: 'dayGridMonth',
+    locale: 'es',
+    headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek' },
+    events: state.events.map(e => ({
+      id: e.id,
+      title: e.title,
+      start: e.start,
+      end: e.end,
+      extendedProps: e
+    })),
+    eventClick: function(info) {
+      const e = info.event.extendedProps;
+      alert(`${e.title}\nSimulador: ${e.simulator||'-'}\nTeatro: ${e.theater||'-'}\nPuestos: ${e.slots||'-'}\nInicio: ${e.start}\nFin: ${e.end}`);
+    }
+  });
+  calendar.render();
+}
+
+function openEventModal() {
+  document.getElementById('modal-content').innerHTML = `
+    <h2>Nuevo Evento</h2>
+    <input id="e-title" placeholder="Título del evento">
+    <input id="e-start" type="datetime-local" placeholder="Inicio">
+    <input id="e-end" type="datetime-local" placeholder="Fin">
+    <select id="e-sim">
+      <option value="">Simulador</option>
+      <option value="DCS">DCS</option>
+      <option value="Falcon BMS">Falcon BMS</option>
+      <option value="MSFS 2020">MSFS 2020</option>
+      <option value="MSFS 2024">MSFS 2024</option>
+    </select>
+    <input id="e-theater" placeholder="Teatro (ej: Caucasus, Syria, etc.)">
+    <input id="e-slots" type="number" placeholder="Puestos disponibles" min="1">
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn" onclick="saveEvent()">Guardar</button>
+      <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
+    </div>
+  `;
+  document.getElementById('modal').classList.add('active');
+}
+window.openEventModal = openEventModal;
+
+function saveEvent() {
+  const title = document.getElementById('e-title').value.trim();
+  const start = document.getElementById('e-start').value;
+  const end = document.getElementById('e-end').value;
+  const simulator = document.getElementById('e-sim').value;
+  const theater = document.getElementById('e-theater').value.trim();
+  const slots = parseInt(document.getElementById('e-slots').value) || 0;
+  if (!title || !start) return alert('Título y fecha de inicio son obligatorios');
+  state.events.push({
+    id: uid(),
+    title,
+    start,
+    end: end || start,
+    simulator,
+    theater,
+    slots
+  });
+  save();
+  closeModal();
+  render('calendar');
+}
+window.saveEvent = saveEvent;
 
 function closeModal(){ document.getElementById('modal').classList.remove('active'); pendingICAO = null; }
 document.getElementById('modal').addEventListener('click', e=>{ if(e.target.id==='modal') closeModal(); });
