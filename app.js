@@ -56,3 +56,13 @@ function startApp() {
 
 const passInput = document.getElementById('login-pass');
 if (passInput) passInput.addEventListener('keydown', e => { if (e.key === 'Enter') checkPassword(); });
+
+function logout() {
+  currentUser = null;
+  window.currentUser = null;
+  document.getElementById('main-app').style.display = 'none';
+  document.getElementById('login-overlay').style.display = 'flex';
+  document.getElementById('login-pass').value = '';
+  document.getElementById('login-error').textContent = '';
+}
+window.logout = logout;
