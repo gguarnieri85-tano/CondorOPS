@@ -455,10 +455,10 @@ function renderMissions(){
   content.innerHTML = `
     <div style="display:flex;justify-content:space-between;margin-bottom:16px">
       <h2 style="margin:0">Plan de Vuelo</h2>
-      <button class="btn" onclick="openFlightPlanModal()">+ Nuevo Plan</button>
+      <button class="btn" onclick="openFlightPlanModal()">+ Nuevo Plan de Vuelo</button>
     </div>
     <div class="card">
-      ${state.missions.length === 0 ? '<p>No hay planes de vuelo</p>' : `
+      ${state.missions.length === 0 ? '<p>No hay planes de vuelo. Crea uno nuevo y sube un .ini de Falcon BMS.</p>' : `
         <table>
           <thead><tr><th>Título</th><th>Fecha/Hora (Z)</th><th>Formaciones</th><th></th></tr></thead>
           <tbody>
@@ -480,12 +480,12 @@ function renderMissions(){
 function openFlightPlanModal() {
   document.getElementById('modal-content').innerHTML = `
     <h2>Nuevo Plan de Vuelo</h2>
-    <input id="fp-title" placeholder="Título de la misión">
+    <input id="fp-title" placeholder="Título de la misión (o se toma del .ini)">
     <input id="fp-datetime" type="datetime-local">
-    <p style="margin:8px 0;font-size:0.85rem">Sube un archivo .ini de Falcon BMS (opcional)</p>
-    <input id="fp-file" type="file" accept=".ini">
+    <p style="margin:12px 0 4px;font-size:0.9rem"><strong>Sube archivo .ini de Falcon BMS</strong></p>
+    <input id="fp-file" type="file" accept=".ini,.txt" style="margin-bottom:12px">
     <div style="display:flex;gap:8px;margin-top:12px">
-      <button class="btn" onclick="createFlightPlan()">Crear</button>
+      <button class="btn" onclick="createFlightPlan()">Crear Plan</button>
       <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
     </div>
   `;
@@ -499,6 +499,21 @@ function createFlightPlan() {
   const fileInput = document.getElementById('fp-file');
   const plan = { id: uid(), title, datetime, formations: [], rawIni: '' };
 
+  const finish = () => {
+    if (!plan.formations.length) {
+      plan.formations = [
+        { id: uid(), callsign: 'Viper', type: 'F-16C', positions: [
+          { seat: 1, pilot: '', aircraft: '' },
+          { seat: 2, pilot: '', aircraft: '' }
+        ]}
+      ];
+    }
+    state.missions.push(plan);
+    save();
+    closeModal();
+    render('missions');
+  };
+
   if (fileInput.files && fileInput.files[0]) {
     const reader = new FileReader();
     reader.onload = function(e) {
@@ -506,35 +521,18 @@ function createFlightPlan() {
       const lines = plan.rawIni.split('\n');
       let inMission = false;
       for (const line of lines) {
-        if (line.trim() === '[MISSION]') inMission = true;
-        else if (line.trim().startsWith('[') && line.trim() !== '[MISSION]') inMission = false;
-        if (inMission && line.startsWith('title=')) {
-          plan.title = line.split('=')[1].trim() || plan.title;
+        const t = line.trim();
+        if (t === '[MISSION]') inMission = true;
+        else if (t.startsWith('[') && t !== '[MISSION]') inMission = false;
+        if (inMission && t.startsWith('title=')) {
+          plan.title = t.split('=')[1].trim() || plan.title;
         }
       }
-      plan.formations = [
-        { id: uid(), callsign: 'Viper', type: 'F-16C', positions: [
-          { seat: 1, pilot: '', aircraft: '' },
-          { seat: 2, pilot: '', aircraft: '' }
-        ]}
-      ];
-      state.missions.push(plan);
-      save();
-      closeModal();
-      render('missions');
+      finish();
     };
     reader.readAsText(fileInput.files[0]);
   } else {
-    plan.formations = [
-      { id: uid(), callsign: 'Viper', type: 'F-16C', positions: [
-        { seat: 1, pilot: '', aircraft: '' },
-        { seat: 2, pilot: '', aircraft: '' }
-      ]}
-    ];
-    state.missions.push(plan);
-    save();
-    closeModal();
-    render('missions');
+    finish();
   }
 }
 window.createFlightPlan = createFlightPlan;
@@ -554,7 +552,7 @@ function viewFlightPlan(id) {
   plan.formations.forEach((f, fi) => {
     html += `<div class="card" style="margin-bottom:12px">
       <strong>${f.callsign}</strong> (${f.type})
-      <table style="margin-top:8px">
+      <table style="margin-top:8px;width:100%">
         <tr><th>Asiento</th><th>Piloto</th><th>Aeronave</th></tr>`;
     f.positions.forEach((pos, pi) => {
       html += `<tr>
