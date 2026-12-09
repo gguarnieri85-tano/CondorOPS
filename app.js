@@ -1,19 +1,17 @@
-// CondorOPS - Login (self-contained)
+// CondorOPS - Login
 const USERS = [
-  { username: 'admin', password: 'condor2027', role: 'admin' },
-  { username: 'piloto', password: 'vuelo2027', role: 'pilot' },
-  { username: 'visor', password: 'ver2027', role: 'viewer' }
+  { username: 'piloto', password: 'condor2027', role: 'pilot' },
+  { username: 'admin', password: 'admin', role: 'admin' }
 ];
 
 let currentUser = null;
 
 function getRolePermissions(role) {
   const perms = {
-    admin:  { editBases: true, editAircraft: true, editPilots: true },
-    pilot:  { editBases: false, editAircraft: false, editPilots: false },
-    viewer: { editBases: false, editAircraft: false, editPilots: false }
+    admin:  { editBases: true, editAircraft: true, editPilots: true, editEvents: true },
+    pilot:  { editBases: false, editAircraft: false, editPilots: false, editEvents: false }
   };
-  return perms[role] || perms.viewer;
+  return perms[role] || perms.pilot;
 }
 window.getRolePermissions = getRolePermissions;
 
