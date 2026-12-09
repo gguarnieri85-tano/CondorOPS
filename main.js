@@ -86,6 +86,7 @@ async function lookupICAO(icao) {
 }
 
 async function load() {
+  // ALWAYS prefer Supabase as source of truth
   try {
     const [b,a,p,m,pr,e] = await Promise.all([
       supabase.from('bases').select('*'),
@@ -95,34 +96,43 @@ async function load() {
       supabase.from('pireps').select('*'),
       supabase.from('events').select('*')
     ]);
-    const hasDBData = (b.data && b.data.length) || (a.data && a.data.length) || (p.data && p.data.length);
-    if (hasDBData) {
-      state.bases = b.data || [];
-      state.aircraft = a.data || [];
-      state.pilots = p.data || [];
-      state.missions = m.data || [];
-      state.pireps = pr.data || [];
-      state.events = e.data || [];
-      console.log('Loaded from database:', state.bases.length, 'bases');
-      return;
+
+    // Supabase responded successfully (even if empty)
+    state.bases = b.data || [];
+    state.aircraft = a.data || [];
+    state.pilots = p.data || [];
+    state.missions = m.data || [];
+    state.pireps = pr.data || [];
+    state.events = e.data || [];
+
+    // Update local cache with latest from DB
+    safeSetItem(STORAGE_KEY, JSON.stringify(state));
+    console.log('Loaded from Supabase (source of truth):', state.bases.length, 'bases');
+
+    // Only seed if completely empty AND this is first ever use
+    const total = state.bases.length + state.aircraft.length + state.pilots.length;
+    if (total === 0) {
+      console.log('Database empty, seeding initial data');
+      await seedData();
     }
+    return;
   } catch(err) {
-    console.warn('Database load failed, trying localStorage', err);
+    console.warn('Supabase unreachable, falling back to local cache', err);
   }
 
+  // Fallback ONLY if Supabase is completely unreachable
   const raw = safeGetItem(STORAGE_KEY);
   if (raw) {
     try {
       const parsed = JSON.parse(raw);
-      if (parsed.bases && parsed.bases.length) {
-        state = parsed;
-        console.log('Loaded from localStorage');
-        return;
-      }
+      state = parsed;
+      console.log('Loaded from local cache (offline mode)');
+      return;
     } catch {}
   }
 
-  console.log('No data found, seeding initial data');
+  // Last resort: seed
+  console.log('No data available, seeding');
   await seedData();
 }
 
