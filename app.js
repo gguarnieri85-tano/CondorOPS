@@ -38,6 +38,7 @@ function checkPassword() {
     document.getElementById('main-app').style.display = 'flex';
     const badge = document.getElementById('user-role');
     if (badge) badge.textContent = user.role.toUpperCase();
+    startZuluClock();
     startApp();
   } else {
     err.textContent = 'Contraseña incorrecta';
@@ -45,6 +46,17 @@ function checkPassword() {
   }
 }
 window.checkPassword = checkPassword;
+
+function startZuluClock() {
+  function update() {
+    const now = new Date();
+    const z = now.toISOString().substr(11, 8);
+    const el = document.getElementById('zulu-clock');
+    if (el) el.textContent = z + ' Z';
+  }
+  update();
+  setInterval(update, 1000);
+}
 
 function startApp() {
   const s = document.createElement('script');
