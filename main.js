@@ -519,15 +519,31 @@ function createFlightPlan() {
     reader.onload = function(e) {
       plan.rawIni = e.target.result;
       const lines = plan.rawIni.split('\n');
-      let inMission = false;
+      let section = '';
+      const steerpoints = [];
       for (const line of lines) {
         const t = line.trim();
-        if (t === '[MISSION]') inMission = true;
-        else if (t.startsWith('[') && t !== '[MISSION]') inMission = false;
-        if (inMission && t.startsWith('title=')) {
+        if (t.startsWith('[') && t.endsWith(']')) {
+          section = t;
+          continue;
+        }
+        if (section === '[MISSION]' && t.startsWith('title=')) {
           plan.title = t.split('=')[1].trim() || plan.title;
         }
+        if (section === '[STPT]' && t.startsWith('target_') && !t.includes('0.000000, 0.000000')) {
+          const parts = t.split('=')[1].split(',').map(s => s.trim());
+          if (parts.length >= 4 && parseFloat(parts[0]) !== 0) {
+            steerpoints.push({
+              x: parseFloat(parts[0]),
+              y: parseFloat(parts[1]),
+              z: parseFloat(parts[2]),
+              action: parts[3]
+            });
+          }
+        }
       }
+      plan.steerpoints = steerpoints;
+      plan.notes = `Steerpoints detectados: ${steerpoints.length}`;
       finish();
     };
     reader.readAsText(fileInput.files[0]);
@@ -546,6 +562,15 @@ function viewFlightPlan(id) {
   let html = `<h2>${plan.title}</h2>
     <p>Fecha/Hora: ${plan.datetime || 'No definida'} Z</p>
     <button class="btn btn-sm" onclick="editPlanDatetime('${plan.id}')">Editar fecha/hora</button>
+    ${plan.notes ? `<p style="color:var(--accent)">${plan.notes}</p>` : ''}
+    ${plan.steerpoints && plan.steerpoints.length ? `
+      <details style="margin:8px 0">
+        <summary>Steerpoints del .ini (${plan.steerpoints.length})</summary>
+        <ul style="font-size:0.85rem">
+          ${plan.steerpoints.map((s,i) => `<li>STPT ${i+1}: X=${s.x.toFixed(0)} Y=${s.y.toFixed(0)} Z=${s.z}</li>`).join('')}
+        </ul>
+      </details>
+    ` : ''}
     <hr>
     <h3>Formaciones</h3>`;
 
