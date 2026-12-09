@@ -135,6 +135,7 @@ async function save() {
     if (state.pilots.length) await supabase.from('pilots').upsert(state.pilots);
     if (state.events.length) await supabase.from('events').upsert(state.events);
     if (state.pireps.length) await supabase.from('pireps').upsert(state.pireps);
+    if (state.missions.length) await supabase.from('missions').upsert(state.missions);
     console.log('Saved to database');
   } catch(e) {
     console.error('Save failed', e);
@@ -161,7 +162,7 @@ const pageTitle = document.getElementById('page-title');
 
 function render(page){
   document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active', b.dataset.page===page));
-  const titles={dashboard:'Dashboard',bases:'Bases Aéreas',aircraft:'Aeronaves',pilots:'Pilotos',missions:'Misiones',pireps:'PIREPs',briefing:'Briefing',calendar:'Calendario'};
+  const titles={dashboard:'Dashboard',bases:'Bases Aéreas',aircraft:'Aeronaves',pilots:'Pilotos',missions:'Plan de Vuelo',pireps:'PIREPs',briefing:'Briefing',calendar:'Calendario'};
   pageTitle.textContent = titles[page]||page;
   if(page==='dashboard') renderDashboard();
   if(page==='bases') renderBases();
@@ -450,7 +451,169 @@ function deletePilot(id){
   save(); render('pilots');
 }
 
-function renderMissions(){ content.innerHTML = '<div class="card"><p>Generador de misiones (próximamente)</p></div>'; }
+function renderMissions(){
+  content.innerHTML = `
+    <div style="display:flex;justify-content:space-between;margin-bottom:16px">
+      <h2 style="margin:0">Plan de Vuelo</h2>
+      <button class="btn" onclick="openFlightPlanModal()">+ Nuevo Plan</button>
+    </div>
+    <div class="card">
+      ${state.missions.length === 0 ? '<p>No hay planes de vuelo</p>' : `
+        <table>
+          <thead><tr><th>Título</th><th>Fecha/Hora (Z)</th><th>Formaciones</th><th></th></tr></thead>
+          <tbody>
+            ${state.missions.map(m => `
+              <tr>
+                <td><strong>${m.title||'Sin título'}</strong></td>
+                <td>${m.datetime||'-'}</td>
+                <td>${(m.formations||[]).length}</td>
+                <td><button class="btn btn-sm" onclick="viewFlightPlan('${m.id}')">Ver / Editar</button></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `}
+    </div>
+  `;
+}
+
+function openFlightPlanModal() {
+  document.getElementById('modal-content').innerHTML = `
+    <h2>Nuevo Plan de Vuelo</h2>
+    <input id="fp-title" placeholder="Título de la misión">
+    <input id="fp-datetime" type="datetime-local">
+    <p style="margin:8px 0;font-size:0.85rem">Sube un archivo .ini de Falcon BMS (opcional)</p>
+    <input id="fp-file" type="file" accept=".ini">
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn" onclick="createFlightPlan()">Crear</button>
+      <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
+    </div>
+  `;
+  document.getElementById('modal').classList.add('active');
+}
+window.openFlightPlanModal = openFlightPlanModal;
+
+function createFlightPlan() {
+  const title = document.getElementById('fp-title').value.trim() || 'Plan sin título';
+  const datetime = document.getElementById('fp-datetime').value;
+  const fileInput = document.getElementById('fp-file');
+  const plan = { id: uid(), title, datetime, formations: [], rawIni: '' };
+
+  if (fileInput.files && fileInput.files[0]) {
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      plan.rawIni = e.target.result;
+      const lines = plan.rawIni.split('\n');
+      let inMission = false;
+      for (const line of lines) {
+        if (line.trim() === '[MISSION]') inMission = true;
+        else if (line.trim().startsWith('[') && line.trim() !== '[MISSION]') inMission = false;
+        if (inMission && line.startsWith('title=')) {
+          plan.title = line.split('=')[1].trim() || plan.title;
+        }
+      }
+      plan.formations = [
+        { id: uid(), callsign: 'Viper', type: 'F-16C', positions: [
+          { seat: 1, pilot: '', aircraft: '' },
+          { seat: 2, pilot: '', aircraft: '' }
+        ]}
+      ];
+      state.missions.push(plan);
+      save();
+      closeModal();
+      render('missions');
+    };
+    reader.readAsText(fileInput.files[0]);
+  } else {
+    plan.formations = [
+      { id: uid(), callsign: 'Viper', type: 'F-16C', positions: [
+        { seat: 1, pilot: '', aircraft: '' },
+        { seat: 2, pilot: '', aircraft: '' }
+      ]}
+    ];
+    state.missions.push(plan);
+    save();
+    closeModal();
+    render('missions');
+  }
+}
+window.createFlightPlan = createFlightPlan;
+
+function viewFlightPlan(id) {
+  const plan = state.missions.find(m => m.id === id);
+  if (!plan) return;
+  const acOptions = state.aircraft.map(a => `<option value="${a.registration}">${a.registration} - ${a.type}</option>`).join('');
+  const pilotOptions = state.pilots.map(p => `<option value="${p.callsign}">${p.callsign} (${p.name})</option>`).join('');
+
+  let html = `<h2>${plan.title}</h2>
+    <p>Fecha/Hora: ${plan.datetime || 'No definida'} Z</p>
+    <button class="btn btn-sm" onclick="editPlanDatetime('${plan.id}')">Editar fecha/hora</button>
+    <hr>
+    <h3>Formaciones</h3>`;
+
+  plan.formations.forEach((f, fi) => {
+    html += `<div class="card" style="margin-bottom:12px">
+      <strong>${f.callsign}</strong> (${f.type})
+      <table style="margin-top:8px">
+        <tr><th>Asiento</th><th>Piloto</th><th>Aeronave</th></tr>`;
+    f.positions.forEach((pos, pi) => {
+      html += `<tr>
+        <td>${pos.seat}</td>
+        <td>
+          <select onchange="assignPilot('${plan.id}',${fi},${pi},this.value)">
+            <option value="">-</option>
+            ${pilotOptions}
+          </select>
+        </td>
+        <td>
+          <select onchange="assignAircraft('${plan.id}',${fi},${pi},this.value)">
+            <option value="">-</option>
+            ${acOptions}
+          </select>
+        </td>
+      </tr>`;
+    });
+    html += `</table></div>`;
+  });
+
+  html += `<div style="margin-top:12px">
+    <button class="btn" onclick="closeModal()">Cerrar</button>
+  </div>`;
+
+  document.getElementById('modal-content').innerHTML = html;
+  document.getElementById('modal').classList.add('active');
+}
+window.viewFlightPlan = viewFlightPlan;
+
+function assignPilot(planId, formIdx, posIdx, value) {
+  const plan = state.missions.find(m => m.id === planId);
+  if (plan && plan.formations[formIdx]) {
+    plan.formations[formIdx].positions[posIdx].pilot = value;
+    save();
+  }
+}
+window.assignPilot = assignPilot;
+
+function assignAircraft(planId, formIdx, posIdx, value) {
+  const plan = state.missions.find(m => m.id === planId);
+  if (plan && plan.formations[formIdx]) {
+    plan.formations[formIdx].positions[posIdx].aircraft = value;
+    save();
+  }
+}
+window.assignAircraft = assignAircraft;
+
+function editPlanDatetime(planId) {
+  const plan = state.missions.find(m => m.id === planId);
+  if (!plan) return;
+  const newDt = prompt('Nueva fecha/hora (YYYY-MM-DDTHH:MM):', plan.datetime || '');
+  if (newDt !== null) {
+    plan.datetime = newDt;
+    save();
+    viewFlightPlan(planId);
+  }
+}
+window.editPlanDatetime = editPlanDatetime;
 
 function renderPireps(){
   content.innerHTML = `
