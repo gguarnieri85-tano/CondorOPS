@@ -6,7 +6,7 @@
 <title>CondorOPS</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.css" />
-<link rel="stylesheet" href="style.css?v=20261208" />
+<link rel="stylesheet" href="style.css?v=20261209" />
 </head>
 <body>
 <div id="login-overlay">
@@ -14,9 +14,8 @@
     <h2>Condor<span style="color:var(--accent)">OPS</span></h2>
     <p>Selecciona usuario y contraseña</p>
     <select id="login-user" style="margin-bottom:8px">
+      <option value="piloto" selected>Piloto</option>
       <option value="admin">Admin</option>
-      <option value="piloto">Piloto</option>
-      <option value="visor">Visor</option>
     </select>
     <div style="position:relative">
       <input type="password" id="login-pass" placeholder="Contraseña" autocomplete="current-password" style="padding-right:40px" />
@@ -54,6 +53,6 @@
 <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
-<script src="app.js?v=20261208"></script>
+<script src="app.js?v=20261209"></script>
 </body>
 </html>
