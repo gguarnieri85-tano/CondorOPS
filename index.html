@@ -6,7 +6,7 @@
 <title>CondorOPS</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.css" />
-<link rel="stylesheet" href="style.css?v=20261209" />
+<link rel="stylesheet" href="style.css?v=20261209b" />
 </head>
 <body>
 <div id="login-overlay">
@@ -41,6 +41,7 @@
   </aside>
   <main class="main">
     <header class="header">
+      <div id="zulu-clock" style="font-family:monospace;font-size:1.1rem;font-weight:bold;color:var(--accent);margin-right:auto">--:--:-- Z</div>
       <h1 id="page-title">Dashboard</h1>
       <span id="user-role" class="badge badge-blue">-</span>
       <button class="btn btn-sm btn-outline" onclick="logout()" style="margin-left:12px">Cerrar sesión</button>
@@ -53,6 +54,6 @@
 <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
-<script src="app.js?v=20261209"></script>
+<script src="app.js?v=20261209b"></script>
 </body>
 </html>
