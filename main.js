@@ -134,6 +134,7 @@ async function save() {
     if (state.aircraft.length) await supabase.from('aircraft').upsert(state.aircraft);
     if (state.pilots.length) await supabase.from('pilots').upsert(state.pilots);
     if (state.events.length) await supabase.from('events').upsert(state.events);
+    if (state.pireps.length) await supabase.from('pireps').upsert(state.pireps);
     console.log('Saved to database');
   } catch(e) {
     console.error('Save failed', e);
@@ -450,7 +451,134 @@ function deletePilot(id){
 }
 
 function renderMissions(){ content.innerHTML = '<div class="card"><p>Generador de misiones (próximamente)</p></div>'; }
-function renderPireps(){ content.innerHTML = '<div class="card"><p>PIREPs (próximamente)</p></div>'; }
+
+function renderPireps(){
+  content.innerHTML = `
+    <div style="display:flex;justify-content:space-between;margin-bottom:16px">
+      <h2 style="margin:0">PIREPs</h2>
+      <button class="btn" onclick="openPirepModal()">+ Nuevo PIREP</button>
+    </div>
+    <div class="card">
+      ${state.pireps.length === 0 ? '<p>No hay PIREPs registrados</p>' : `
+        <table>
+          <thead><tr><th>MSN ID</th><th>Fecha</th><th>Piloto</th><th>Sim</th><th>Avión</th><th>Dep</th><th>Arr</th><th>Horas</th><th>Noct</th><th></th></tr></thead>
+          <tbody>
+            ${state.pireps.map(p => `
+              <tr>
+                <td><strong>${p.msnId||'-'}</strong></td>
+                <td>${p.date||'-'}</td>
+                <td>${p.pilot||'-'}</td>
+                <td>${p.simulator||'-'}</td>
+                <td>${p.aircraft||'-'}</td>
+                <td>${p.dep||'-'}</td>
+                <td>${p.arr||'-'}</td>
+                <td>${p.hours||'-'}</td>
+                <td>${p.nightHours||'-'}</td>
+                <td><button class="btn btn-sm" onclick="viewPirep('${p.id}')">Ver</button></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `}
+    </div>
+  `;
+}
+
+function openPirepModal() {
+  const acOptions = state.aircraft.map(a => `<option value="${a.registration}|${a.type}">${a.registration} - ${a.type}</option>`).join('');
+  document.getElementById('modal-content').innerHTML = `
+    <h2>Nuevo PIREP</h2>
+    <input id="p-msn" placeholder="MSN ID">
+    <input id="p-date" type="date">
+    <select id="p-sim">
+      <option value="">Simulador</option>
+      <option value="DCS">DCS</option>
+      <option value="Falcon BMS">Falcon BMS</option>
+      <option value="MSFS 2020">MSFS 2020</option>
+      <option value="MSFS 2024">MSFS 2024</option>
+    </select>
+    <select id="p-ac">
+      <option value="">Seleccionar aeronave</option>
+      ${acOptions}
+      <option value="manual">Otro (manual)</option>
+    </select>
+    <div id="manual-ac" style="display:none">
+      <input id="p-reg" placeholder="Matrícula">
+      <input id="p-type" placeholder="Tipo">
+    </div>
+    <div class="form-row">
+      <input id="p-dep" placeholder="Dep (ICAO)" maxlength="4" style="text-transform:uppercase">
+      <input id="p-arr" placeholder="Arr (ICAO)" maxlength="4" style="text-transform:uppercase">
+    </div>
+    <div class="form-row">
+      <input id="p-hours" placeholder="Horas (HH:MM)">
+      <input id="p-night" placeholder="Nocturnas (HH:MM)">
+    </div>
+    <div style="margin:8px 0">
+      <label><input type="checkbox" id="p-nvg"> NVG</label>
+      <label style="margin-left:12px"><input type="checkbox" id="p-ils"> ILS</label>
+      <label style="margin-left:12px"><input type="checkbox" id="p-tcn"> TCN</label>
+      <label style="margin-left:12px"><input type="checkbox" id="p-rol"> ROL</label>
+    </div>
+    <select id="p-rol-type">
+      <option value="">Tipo ROL</option>
+      <option value="1">1</option>
+      <option value="2">2</option>
+      <option value="3">3</option>
+      <option value="4">4</option>
+      <option value="solo">Solo</option>
+    </select>
+    <textarea id="p-notes" placeholder="Notas" rows="3" style="width:100%;margin-top:8px"></textarea>
+    <div style="display:flex;gap:8px;margin-top:12px">
+      <button class="btn" onclick="savePirep()">Guardar PIREP</button>
+      <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
+    </div>
+  `;
+  document.getElementById('p-ac').addEventListener('change', function(){
+    document.getElementById('manual-ac').style.display = this.value === 'manual' ? 'block' : 'none';
+  });
+  document.getElementById('modal').classList.add('active');
+}
+window.openPirepModal = openPirepModal;
+
+function savePirep() {
+  const msnId = document.getElementById('p-msn').value.trim();
+  const date = document.getElementById('p-date').value;
+  const simulator = document.getElementById('p-sim').value;
+  const acSel = document.getElementById('p-ac').value;
+  let aircraft = acSel;
+  if (acSel === 'manual') {
+    aircraft = (document.getElementById('p-reg').value + ' - ' + document.getElementById('p-type').value).trim();
+  }
+  const dep = document.getElementById('p-dep').value.toUpperCase();
+  const arr = document.getElementById('p-arr').value.toUpperCase();
+  const hours = document.getElementById('p-hours').value;
+  const nightHours = document.getElementById('p-night').value;
+  const nvg = document.getElementById('p-nvg').checked;
+  const ils = document.getElementById('p-ils').checked;
+  const tcn = document.getElementById('p-tcn').checked;
+  const rol = document.getElementById('p-rol').checked;
+  const rolType = document.getElementById('p-rol-type').value;
+  const notes = document.getElementById('p-notes').value;
+  if (!msnId || !date) return alert('MSN ID y fecha son obligatorios');
+  state.pireps.push({
+    id: uid(), msnId, date, pilot: currentUser?.username || 'piloto',
+    simulator, aircraft, dep, arr, hours, nightHours,
+    nvg, ils, tcn, rol, rolType, notes
+  });
+  save();
+  closeModal();
+  render('pireps');
+}
+window.savePirep = savePirep;
+
+function viewPirep(id) {
+  const p = state.pireps.find(x => x.id === id);
+  if (!p) return;
+  alert(`MSN: ${p.msnId}\nFecha: ${p.date}\nPiloto: ${p.pilot}\nSim: ${p.simulator}\nAvión: ${p.aircraft}\n${p.dep} → ${p.arr}\nHoras: ${p.hours} (Noct: ${p.nightHours})\nNVG:${p.nvg?'Sí':'No'} ILS:${p.ils?'Sí':'No'} TCN:${p.tcn?'Sí':'No'} ROL:${p.rol?p.rolType:'No'}\n\nNotas:\n${p.notes||'-'}`);
+}
+window.viewPirep = viewPirep;
+
 function renderBriefing(){ content.innerHTML = '<div class="card"><p>Briefing / Kneeboard</p></div>'; }
 
 function renderCalendar(){
@@ -464,13 +592,13 @@ function renderCalendar(){
       <h3 style="margin-top:0">Próximos eventos</h3>
       ${state.events.length === 0 ? '<p>No hay eventos</p>' : `
         <table>
-          <thead><tr><th>Título</th><th>Inicio</th><th>Fin</th><th>Simulador</th><th>Teatro</th><th>Puestos</th>${isAdmin?'<th></th>':''}</tr></thead>
+          <thead><tr><th>Título</th><th>Inicio (Z)</th><th>Fin (Z)</th><th>Simulador</th><th>Teatro</th><th>Puestos</th>${isAdmin?'<th></th>':''}</tr></thead>
           <tbody>
             ${state.events.map(e => `
               <tr>
                 <td><strong>${e.title}</strong></td>
-                <td>${e.start ? e.start.replace('T',' ') : '-'}</td>
-                <td>${e.end ? e.end.replace('T',' ') : '-'}</td>
+                <td>${e.start ? e.start.replace('T',' ') + ' Z' : '-'}</td>
+                <td>${e.end ? e.end.replace('T',' ') + ' Z' : '-'}</td>
                 <td>${e.simulator||'-'}</td>
                 <td>${e.theater||'-'}</td>
                 <td>${e.slots||'-'}</td>
@@ -492,6 +620,7 @@ function initCalendar() {
   const calendar = new FullCalendar.Calendar(el, {
     initialView: 'dayGridMonth',
     locale: 'es',
+    timeZone: 'UTC',
     headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,timeGridWeek' },
     events: state.events.map(e => ({
       id: e.id,
@@ -502,7 +631,7 @@ function initCalendar() {
     })),
     eventClick: function(info) {
       const e = info.event.extendedProps;
-      alert(`${e.title}\nSimulador: ${e.simulator||'-'}\nTeatro: ${e.theater||'-'}\nPuestos: ${e.slots||'-'}\nInicio: ${e.start}\nFin: ${e.end}`);
+      alert(`${e.title}\nSimulador: ${e.simulator||'-'}\nTeatro: ${e.theater||'-'}\nPuestos: ${e.slots||'-'}\nInicio: ${e.start} Z\nFin: ${e.end} Z`);
     }
   });
   calendar.render();
@@ -511,7 +640,7 @@ function initCalendar() {
 function openEventModal(id=null) {
   const e = id ? state.events.find(x => x.id === id) : null;
   document.getElementById('modal-content').innerHTML = `
-    <h2>${e ? 'Editar' : 'Nuevo'} Evento</h2>
+    <h2>${e ? 'Editar' : 'Nuevo'} Evento (horas Zulu)</h2>
     <input id="e-title" placeholder="Título del evento" value="${e?.title||''}">
     <input id="e-start" type="datetime-local" value="${e?.start||''}">
     <input id="e-end" type="datetime-local" value="${e?.end||''}">
