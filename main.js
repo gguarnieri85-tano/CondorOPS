@@ -454,10 +454,32 @@ function renderPireps(){ content.innerHTML = '<div class="card"><p>PIREPs (próx
 function renderBriefing(){ content.innerHTML = '<div class="card"><p>Briefing / Kneeboard</p></div>'; }
 
 function renderCalendar(){
+  const isAdmin = canEdit('pilots');
   content.innerHTML = `
     <div style="display:flex;justify-content:space-between;margin-bottom:16px">
       <h2 style="margin:0">Calendario de Eventos</h2>
       <button class="btn" onclick="openEventModal()">+ Nuevo Evento</button>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <h3 style="margin-top:0">Próximos eventos</h3>
+      ${state.events.length === 0 ? '<p>No hay eventos</p>' : `
+        <table>
+          <thead><tr><th>Título</th><th>Inicio</th><th>Fin</th><th>Simulador</th><th>Teatro</th><th>Puestos</th>${isAdmin?'<th></th>':''}</tr></thead>
+          <tbody>
+            ${state.events.map(e => `
+              <tr>
+                <td><strong>${e.title}</strong></td>
+                <td>${e.start ? e.start.replace('T',' ') : '-'}</td>
+                <td>${e.end ? e.end.replace('T',' ') : '-'}</td>
+                <td>${e.simulator||'-'}</td>
+                <td>${e.theater||'-'}</td>
+                <td>${e.slots||'-'}</td>
+                ${isAdmin ? `<td><button class="btn btn-sm" onclick="openEventModal('${e.id}')">Editar</button> <button class="btn btn-sm btn-danger" onclick="deleteEvent('${e.id}')">Borrar</button></td>` : ''}
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `}
     </div>
     <div class="card"><div id="calendar"></div></div>
   `;
@@ -486,23 +508,24 @@ function initCalendar() {
   calendar.render();
 }
 
-function openEventModal() {
+function openEventModal(id=null) {
+  const e = id ? state.events.find(x => x.id === id) : null;
   document.getElementById('modal-content').innerHTML = `
-    <h2>Nuevo Evento</h2>
-    <input id="e-title" placeholder="Título del evento">
-    <input id="e-start" type="datetime-local" placeholder="Inicio">
-    <input id="e-end" type="datetime-local" placeholder="Fin">
+    <h2>${e ? 'Editar' : 'Nuevo'} Evento</h2>
+    <input id="e-title" placeholder="Título del evento" value="${e?.title||''}">
+    <input id="e-start" type="datetime-local" value="${e?.start||''}">
+    <input id="e-end" type="datetime-local" value="${e?.end||''}">
     <select id="e-sim">
       <option value="">Simulador</option>
-      <option value="DCS">DCS</option>
-      <option value="Falcon BMS">Falcon BMS</option>
-      <option value="MSFS 2020">MSFS 2020</option>
-      <option value="MSFS 2024">MSFS 2024</option>
+      <option value="DCS" ${e?.simulator==='DCS'?'selected':''}>DCS</option>
+      <option value="Falcon BMS" ${e?.simulator==='Falcon BMS'?'selected':''}>Falcon BMS</option>
+      <option value="MSFS 2020" ${e?.simulator==='MSFS 2020'?'selected':''}>MSFS 2020</option>
+      <option value="MSFS 2024" ${e?.simulator==='MSFS 2024'?'selected':''}>MSFS 2024</option>
     </select>
-    <input id="e-theater" placeholder="Teatro (ej: Caucasus, Syria, etc.)">
-    <input id="e-slots" type="number" placeholder="Puestos disponibles" min="1">
+    <input id="e-theater" placeholder="Teatro" value="${e?.theater||''}">
+    <input id="e-slots" type="number" placeholder="Puestos disponibles" min="1" value="${e?.slots||''}">
     <div style="display:flex;gap:8px;margin-top:12px">
-      <button class="btn" onclick="saveEvent()">Guardar</button>
+      <button class="btn" onclick="saveEvent('${id||''}')">Guardar</button>
       <button class="btn btn-outline" onclick="closeModal()">Cancelar</button>
     </div>
   `;
@@ -510,7 +533,7 @@ function openEventModal() {
 }
 window.openEventModal = openEventModal;
 
-function saveEvent() {
+function saveEvent(id='') {
   const title = document.getElementById('e-title').value.trim();
   const start = document.getElementById('e-start').value;
   const end = document.getElementById('e-end').value;
@@ -518,20 +541,26 @@ function saveEvent() {
   const theater = document.getElementById('e-theater').value.trim();
   const slots = parseInt(document.getElementById('e-slots').value) || 0;
   if (!title || !start) return alert('Título y fecha de inicio son obligatorios');
-  state.events.push({
-    id: uid(),
-    title,
-    start,
-    end: end || start,
-    simulator,
-    theater,
-    slots
-  });
+  if (id) {
+    const ev = state.events.find(x => x.id === id);
+    if (ev) Object.assign(ev, { title, start, end: end || start, simulator, theater, slots });
+  } else {
+    state.events.push({ id: uid(), title, start, end: end || start, simulator, theater, slots });
+  }
   save();
   closeModal();
   render('calendar');
 }
 window.saveEvent = saveEvent;
+
+function deleteEvent(id) {
+  if (!canEdit('pilots')) return alert('Solo admin puede borrar eventos');
+  if (!confirm('Borrar este evento?')) return;
+  state.events = state.events.filter(e => e.id !== id);
+  save();
+  render('calendar');
+}
+window.deleteEvent = deleteEvent;
 
 function closeModal(){ document.getElementById('modal').classList.remove('active'); pendingICAO = null; }
 document.getElementById('modal').addEventListener('click', e=>{ if(e.target.id==='modal') closeModal(); });
