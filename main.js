@@ -203,20 +203,51 @@ function initMap() {
   mapInstance = new maplibregl.Map({
     container: 'map',
     style: 'https://tiles.openfreemap.org/styles/liberty',
-    center: [-3.7, 40.4],
-    zoom: 4
+    center: [0, 20],
+    zoom: 2
   });
   mapInstance.addControl(new maplibregl.NavigationControl());
-  state.bases.forEach(b => {
-    const count = getAircraftAtBase(b.icao).length;
-    const flag = countryFlag(b.country);
+
+  // Group aircraft by base (position)
+  const groups = {};
+  state.aircraft.forEach(a => {
+    const base = getBase(a.base);
+    if (!base || !base.lat) return;
+    const key = a.base;
+    if (!groups[key]) groups[key] = { lat: base.lat, lon: base.lon, count: 0, aircraft: [], base };
+    groups[key].count++;
+    groups[key].aircraft.push(a);
+  });
+
+  const coords = [];
+  Object.values(groups).forEach(g => {
+    if (g.count === 0) return;
+    coords.push([g.lon, g.lat]);
     const el = document.createElement('div');
-    el.innerHTML = `<div style="background:#1e40af;color:white;padding:4px 8px;border-radius:8px;font-size:11px;font-weight:bold;border:2px solid white">${flag} ${b.icao}<br>${count} ac</div>`;
-    new maplibregl.Marker({ element: el })
-      .setLngLat([b.lon, b.lat])
-      .setPopup(new maplibregl.Popup().setHTML(`<b>${flag} ${b.name}</b><br>ICAO: ${b.icao}<br>Aeronaves: ${count}`))
+    el.style.cursor = 'pointer';
+    // F-16 top-down SVG silhouette
+    const svg = `<svg width="36" height="36" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+      <path d="M50 5 L58 25 L75 30 L70 40 L85 55 L70 50 L65 70 L50 95 L35 70 L30 50 L15 55 L30 40 L25 30 L42 25 Z" fill="#1e40af" stroke="#fff" stroke-width="2"/>
+      <circle cx="50" cy="35" r="4" fill="#fff"/>
+    </svg>`;
+    if (g.count > 1) {
+      el.innerHTML = `<div style="position:relative">${svg}<div style="position:absolute;top:-6px;right:-6px;background:#dc2626;color:white;border-radius:50%;width:18px;height:18px;font-size:11px;font-weight:bold;display:flex;align-items:center;justify-content:center;border:1px solid white">${g.count}</div></div>`;
+    } else {
+      el.innerHTML = svg;
+    }
+    const popupHtml = `<b>${g.base.name}</b> (${g.base.icao})<br>Aeronaves: ${g.count}<br>` +
+      g.aircraft.map(a => `${a.registration} (${a.type})`).join('<br>');
+    new maplibregl.Marker({ element: el, anchor: 'center' })
+      .setLngLat([g.lon, g.lat])
+      .setPopup(new maplibregl.Popup().setHTML(popupHtml))
       .addTo(mapInstance);
   });
+
+  // Fit bounds to all aircraft
+  if (coords.length > 0) {
+    const bounds = coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
+    mapInstance.fitBounds(bounds, { padding: 80, maxZoom: 6, duration: 800 });
+  }
 }
 
 async function loadAirportsOnMap() {
