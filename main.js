@@ -86,7 +86,13 @@ async function lookupICAO(icao) {
 }
 
 async function load() {
-  // ALWAYS prefer Supabase as source of truth
+  // Show loading overlay immediately
+  const overlay = document.createElement('div');
+  overlay.id = 'db-loading';
+  overlay.style.cssText = 'position:fixed;inset:0;background:#0f172a;color:#e2e8f0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:9999;font-family:system-ui';
+  overlay.innerHTML = '<div style="font-size:1.4rem;margin-bottom:12px">CondorOPS</div><div style="font-size:1rem">Cargando base de datos...</div><div style="margin-top:8px;font-size:0.85rem;color:#94a3b8">Por favor espera</div>';
+  document.body.appendChild(overlay);
+
   try {
     const [b,a,p,m,pr,e] = await Promise.all([
       supabase.from('bases').select('*'),
@@ -97,7 +103,7 @@ async function load() {
       supabase.from('events').select('*')
     ]);
 
-    // Supabase responded successfully (even if empty)
+    // Supabase OK - use it exclusively
     state.bases = b.data || [];
     state.aircraft = a.data || [];
     state.pilots = p.data || [];
@@ -105,35 +111,24 @@ async function load() {
     state.pireps = pr.data || [];
     state.events = e.data || [];
 
-    // Update local cache with latest from DB
+    // Overwrite local cache with DB data (never the other way)
     safeSetItem(STORAGE_KEY, JSON.stringify(state));
-    console.log('Loaded from Supabase (source of truth):', state.bases.length, 'bases');
+    console.log('Loaded from Supabase:', state.bases.length, 'bases,', state.aircraft.length, 'aircraft');
 
-    // Only seed if completely empty AND this is first ever use
     const total = state.bases.length + state.aircraft.length + state.pilots.length;
     if (total === 0) {
-      console.log('Database empty, seeding initial data');
+      console.log('Empty DB, seeding');
       await seedData();
     }
-    return;
   } catch(err) {
-    console.warn('Supabase unreachable, falling back to local cache', err);
+    console.error('Supabase load failed', err);
+    overlay.innerHTML = '<div style="color:#f87171">Error al conectar con la base de datos</div><div style="margin-top:8px;font-size:0.85rem">Revisa la conexión e intenta de nuevo</div>';
+    // Do NOT fall back to cache in a way that can overwrite later
+    return;
+  } finally {
+    // Remove overlay only after load finishes
+    setTimeout(() => overlay.remove(), 300);
   }
-
-  // Fallback ONLY if Supabase is completely unreachable
-  const raw = safeGetItem(STORAGE_KEY);
-  if (raw) {
-    try {
-      const parsed = JSON.parse(raw);
-      state = parsed;
-      console.log('Loaded from local cache (offline mode)');
-      return;
-    } catch {}
-  }
-
-  // Last resort: seed
-  console.log('No data available, seeding');
-  await seedData();
 }
 
 async function save() {
@@ -925,4 +920,4 @@ document.querySelectorAll('.nav button').forEach(btn=>{
   btn.addEventListener('click',()=>render(btn.dataset.page));
 });
 
-(async()=>{ await load(); render('dashboard'); })();
+(async()=>{ await load(); if (document.getElementById('db-loading')) document.getElementById('db-loading').remove(); render('dashboard'); })();
