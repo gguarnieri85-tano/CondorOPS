@@ -147,6 +147,13 @@ async function save() {
   }
 }
 
+function confirmAndSave() {
+  if (confirm('¿Guardar cambios en la base de datos?')) {
+    save();
+  }
+}
+window.confirmAndSave = confirmAndSave;
+
 async function seedData() {
   state.bases = [
     {id:'LEMD',icao:'LEMD',name:'Madrid-Barajas',lat:40.4719,lon:-3.5626,country:'ES'},
@@ -220,10 +227,13 @@ function initMap() {
     coords.push([g.lon, g.lat]);
     const el = document.createElement('div');
     el.style.cursor = 'pointer';
-    // F-16 top-down SVG silhouette
-    const svg = `<svg width="36" height="36" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-      <path d="M50 5 L58 25 L75 30 L70 40 L85 55 L70 50 L65 70 L50 95 L35 70 L30 50 L15 55 L30 40 L25 30 L42 25 Z" fill="#1e40af" stroke="#fff" stroke-width="2"/>
-      <circle cx="50" cy="35" r="4" fill="#fff"/>
+    // Better aircraft top-down symbol (fighter style)
+    const svg = `<svg width="40" height="40" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+      <g fill="#1e40af" stroke="#ffffff" stroke-width="2">
+        <path d="M60 8 L70 35 L95 42 L88 52 L110 62 L88 58 L78 85 L60 110 L42 85 L32 58 L10 62 L32 52 L25 42 L50 35 Z"/>
+        <circle cx="60" cy="40" r="5" fill="#fff"/>
+        <path d="M45 70 L75 70 L70 90 L50 90 Z" fill="#1e3a8a"/>
+      </g>
     </svg>`;
     if (g.count > 1) {
       el.innerHTML = `<div style="position:relative">${svg}<div style="position:absolute;top:-6px;right:-6px;background:#dc2626;color:white;border-radius:50%;width:18px;height:18px;font-size:11px;font-weight:bold;display:flex;align-items:center;justify-content:center;border:1px solid white">${g.count}</div></div>`;
@@ -243,6 +253,7 @@ function initMap() {
     const bounds = coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
     mapInstance.fitBounds(bounds, { padding: 80, maxZoom: 6, duration: 800 });
   }
+  setTimeout(() => { loadAirportsOnMap(); setTimeout(loadNavaidsOnMap, 800); }, 500);
 }
 
 async function loadAirportsOnMap() {
@@ -257,7 +268,7 @@ async function loadAirportsOnMap() {
     if (apt.lat >= bounds.getSouth() && apt.lat <= bounds.getNorth() &&
         apt.lon >= bounds.getWest() && apt.lon <= bounds.getEast()) {
       const el = document.createElement('div');
-      el.innerHTML = `<div style="background:#059669;color:white;width:8px;height:8px;border-radius:50%;border:1px solid white" title="${icao}"></div>`;
+      el.innerHTML = `<div style="background:#0ea5e9;color:white;padding:2px 5px;border-radius:3px;font-size:9px;font-weight:bold;border:1px solid #fff;box-shadow:0 1px 2px rgba(0,0,0,.4)" title="${icao}">${icao}</div>`;
       const m = new maplibregl.Marker({ element: el })
         .setLngLat([apt.lon, apt.lat])
         .setPopup(new maplibregl.Popup().setHTML(`<b>${icao}</b><br>${apt.name}<br>${apt.country}`))
@@ -268,6 +279,42 @@ async function loadAirportsOnMap() {
   }
 }
 window.loadAirportsOnMap = loadAirportsOnMap;
+
+async function loadNavaidsOnMap() {
+  if (!mapInstance) return;
+  try {
+    const res = await fetch('https://davidmegginson.github.io/ourairports-data/navaids.csv');
+    const text = await res.text();
+    const lines = text.split('\n');
+    const header = lines[0].split(',').map(h => h.replace(/"/g,''));
+    const identIdx = header.indexOf('ident');
+    const latIdx = header.indexOf('latitude_deg');
+    const lonIdx = header.indexOf('longitude_deg');
+    const typeIdx = header.indexOf('type');
+    const nameIdx = header.indexOf('name');
+    const bounds = mapInstance.getBounds();
+    let count = 0;
+    for (let i = 1; i < lines.length && count < 200; i++) {
+      const cols = lines[i].split(',').map(c => c.replace(/"/g,''));
+      const lat = parseFloat(cols[latIdx]);
+      const lon = parseFloat(cols[lonIdx]);
+      if (isNaN(lat) || isNaN(lon)) continue;
+      if (lat < bounds.getSouth() || lat > bounds.getNorth() || lon < bounds.getWest() || lon > bounds.getEast()) continue;
+      const ident = cols[identIdx] || '';
+      const type = cols[typeIdx] || '';
+      const el = document.createElement('div');
+      const color = type.includes('VOR') ? '#f59e0b' : type.includes('NDB') ? '#10b981' : '#6366f1';
+      el.innerHTML = `<div style="background:${color};color:white;padding:1px 4px;border-radius:2px;font-size:8px;font-weight:bold;border:1px solid white" title="${ident} (${type})">${ident}</div>`;
+      new maplibregl.Marker({ element: el })
+        .setLngLat([lon, lat])
+        .setPopup(new maplibregl.Popup().setHTML(`<b>${ident}</b><br>${type}<br>${cols[nameIdx]||''}`))
+        .addTo(mapInstance);
+      count++;
+    }
+    console.log('Navaids loaded:', count);
+  } catch(e) { console.error('Navaids failed', e); }
+}
+window.loadNavaidsOnMap = loadNavaidsOnMap;
 
 function renderBases(){
   const admin = canEdit('bases');
@@ -349,13 +396,13 @@ function saveBase(id){
   } else {
     state.bases.push({ id: uid(), icao, name, country, lat, lon });
   }
-  save(); closeModal(); render('bases');
+  confirmAndSave(); closeModal(); render('bases');
 }
 function deleteBase(id){
   if(!canEdit('bases')) return;
   if(!confirm('Borrar esta base?')) return;
   state.bases=state.bases.filter(b=>b.id!==id);
-  save(); render('bases');
+  confirmAndSave(); render('bases');
 }
 
 function renderAircraft(){
@@ -416,13 +463,13 @@ function saveAircraft(id){
   } else {
     state.aircraft.push({id:uid(),registration,type,base,hours,status,lat:baseObj?.lat||0,lon:baseObj?.lon||0});
   }
-  save(); closeModal(); render('aircraft');
+  confirmAndSave(); closeModal(); render('aircraft');
 }
 function deleteAircraft(id){
   if(!canEdit('aircraft')) return;
   if(!confirm('Borrar esta aeronave?')) return;
   state.aircraft=state.aircraft.filter(a=>a.id!==id);
-  save(); render('aircraft');
+  confirmAndSave(); render('aircraft');
 }
 
 function renderPilots(){
@@ -478,13 +525,13 @@ function savePilot(id){
   } else {
     state.pilots.push({id:uid(),name,callsign,rank,qualifications,currency});
   }
-  save(); closeModal(); render('pilots');
+  confirmAndSave(); closeModal(); render('pilots');
 }
 function deletePilot(id){
   if(!canEdit('pilots')) return;
   if(!confirm('Borrar este piloto?')) return;
   state.pilots=state.pilots.filter(p=>p.id!==id);
-  save(); render('pilots');
+  confirmAndSave(); render('pilots');
 }
 
 function renderMissions(){
@@ -545,7 +592,7 @@ function createFlightPlan() {
       ];
     }
     state.missions.push(plan);
-    save();
+    confirmAndSave();
     closeModal();
     render('missions');
   };
@@ -648,7 +695,7 @@ function assignPilot(planId, formIdx, posIdx, value) {
   const plan = state.missions.find(m => m.id === planId);
   if (plan && plan.formations[formIdx]) {
     plan.formations[formIdx].positions[posIdx].pilot = value;
-    save();
+    confirmAndSave();
   }
 }
 window.assignPilot = assignPilot;
@@ -657,7 +704,7 @@ function assignAircraft(planId, formIdx, posIdx, value) {
   const plan = state.missions.find(m => m.id === planId);
   if (plan && plan.formations[formIdx]) {
     plan.formations[formIdx].positions[posIdx].aircraft = value;
-    save();
+    confirmAndSave();
   }
 }
 window.assignAircraft = assignAircraft;
@@ -668,7 +715,7 @@ function editPlanDatetime(planId) {
   const newDt = prompt('Nueva fecha/hora (YYYY-MM-DDTHH:MM):', plan.datetime || '');
   if (newDt !== null) {
     plan.datetime = newDt;
-    save();
+    confirmAndSave();
     viewFlightPlan(planId);
   }
 }
@@ -788,7 +835,7 @@ function savePirep() {
     simulator, aircraft, dep, arr, hours, nightHours,
     nvg, ils, tcn, rol, rolType, notes
   });
-  save();
+  confirmAndSave();
   closeModal();
   render('pireps');
 }
@@ -898,7 +945,7 @@ function saveEvent(id='') {
   } else {
     state.events.push({ id: uid(), title, start, end: end || start, simulator, theater, slots });
   }
-  save();
+  confirmAndSave();
   closeModal();
   render('calendar');
 }
@@ -908,7 +955,7 @@ function deleteEvent(id) {
   if (!canEdit('pilots')) return alert('Solo admin puede borrar eventos');
   if (!confirm('Borrar este evento?')) return;
   state.events = state.events.filter(e => e.id !== id);
-  save();
+  confirmAndSave();
   render('calendar');
 }
 window.deleteEvent = deleteEvent;
