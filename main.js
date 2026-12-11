@@ -90,7 +90,7 @@ async function load() {
   const overlay = document.createElement('div');
   overlay.id = 'db-loading';
   overlay.style.cssText = 'position:fixed;inset:0;background:#0f172a;color:#e2e8f0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:9999;font-family:system-ui';
-  overlay.innerHTML = '<div style="font-size:1.4rem;margin-bottom:12px">CondorOPS</div><div style="font-size:1rem">Cargando base de datos...</div><div style="margin-top:8px;font-size:0.85rem;color:#94a3b8">Por favor espera</div>';
+  overlay.innerHTML = '<div style="font-size:1.2rem;margin-bottom:8px">CondorOPS</div><div style="font-size:0.95rem">Sincronizando...</div>';
   document.body.appendChild(overlay);
 
   try {
@@ -127,7 +127,7 @@ async function load() {
     return;
   } finally {
     // Remove overlay only after load finishes
-    setTimeout(() => overlay.remove(), 300);
+    overlay.remove();
   }
 }
 
@@ -920,4 +920,4 @@ document.querySelectorAll('.nav button').forEach(btn=>{
   btn.addEventListener('click',()=>render(btn.dataset.page));
 });
 
-(async()=>{ await load(); if (document.getElementById('db-loading')) document.getElementById('db-loading').remove(); render('dashboard'); })();
+(async()=>{ await load(); render('dashboard'); })();
