@@ -529,14 +529,17 @@ function renderMissions(){
     <div class="card">
       ${state.missions.length === 0 ? '<p>No hay planes de vuelo. Crea uno nuevo y sube un .ini de Falcon BMS.</p>' : `
         <table>
-          <thead><tr><th>Título</th><th>Fecha/Hora (Z)</th><th>Formaciones</th><th></th></tr></thead>
+          <thead><tr><th>Título</th><th>Fecha (Z)</th><th>Sim</th><th>Callsign</th><th>Avión</th><th>Dep→Arr</th><th></th></tr></thead>
           <tbody>
             ${state.missions.map(m => `
               <tr>
                 <td><strong>${m.title||'Sin título'}</strong></td>
                 <td>${m.datetime||'-'}</td>
-                <td>${(m.formations||[]).length}</td>
-                <td><button class="btn btn-sm" onclick="viewFlightPlan('${m.id}')">Ver / Editar</button></td>
+                <td>${m.simulator||'-'}</td>
+                <td>${m.callsign||'-'}</td>
+                <td>${m.actype||'-'} (${m.count||'-'})</td>
+                <td>${m.dep||'-'} → ${m.arr||'-'}</td>
+                <td><button class="btn btn-sm" onclick="viewFlightPlan('${m.id}')">Ver</button></td>
               </tr>
             `).join('')}
           </tbody>
@@ -549,9 +552,25 @@ function renderMissions(){
 function openFlightPlanModal() {
   document.getElementById('modal-content').innerHTML = `
     <h2>Nuevo Plan de Vuelo</h2>
-    <input id="fp-title" placeholder="Título de la misión (o se toma del .ini)">
+    <input id="fp-title" placeholder="Título de la misión">
     <input id="fp-datetime" type="datetime-local">
-    <p style="margin:12px 0 4px;font-size:0.9rem"><strong>Sube archivo .ini de Falcon BMS</strong></p>
+    <select id="fp-sim">
+      <option value="">Simulador</option>
+      <option value="DCS">DCS</option>
+      <option value="Falcon BMS">Falcon BMS</option>
+      <option value="MSFS 2020">MSFS 2020</option>
+      <option value="MSFS 2024">MSFS 2024</option>
+    </select>
+    <input id="fp-theater" placeholder="Teatro">
+    <input id="fp-actype" placeholder="Tipo de avión">
+    <input id="fp-count" type="number" min="1" value="2" placeholder="Cantidad de aviones">
+    <input id="fp-callsign" placeholder="Callsign">
+    <input id="fp-role" placeholder="Tipo de rol (CAP, SEAD, etc.)">
+    <div class="form-row">
+      <input id="fp-dep" placeholder="Salida (ICAO)" maxlength="4" style="text-transform:uppercase">
+      <input id="fp-arr" placeholder="Regreso (ICAO)" maxlength="4" style="text-transform:uppercase">
+    </div>
+    <p style="margin:12px 0 4px;font-size:0.9rem"><strong>Opcional: sube .ini de Falcon BMS</strong></p>
     <input id="fp-file" type="file" accept=".ini,.txt" style="margin-bottom:12px">
     <div style="display:flex;gap:8px;margin-top:12px">
       <button class="btn" onclick="createFlightPlan()">Crear Plan</button>
@@ -565,13 +584,21 @@ window.openFlightPlanModal = openFlightPlanModal;
 function createFlightPlan() {
   const title = document.getElementById('fp-title').value.trim() || 'Plan sin título';
   const datetime = document.getElementById('fp-datetime').value;
+  const simulator = document.getElementById('fp-sim').value;
+  const theater = document.getElementById('fp-theater').value.trim();
+  const actype = document.getElementById('fp-actype').value.trim();
+  const count = parseInt(document.getElementById('fp-count').value) || 2;
+  const callsign = document.getElementById('fp-callsign').value.trim() || 'Viper';
+  const role = document.getElementById('fp-role').value.trim();
+  const dep = document.getElementById('fp-dep').value.toUpperCase();
+  const arr = document.getElementById('fp-arr').value.toUpperCase();
   const fileInput = document.getElementById('fp-file');
-  const plan = { id: uid(), title, datetime, formations: [], rawIni: '' };
+  const plan = { id: uid(), title, datetime, simulator, theater, actype, count, callsign, role, dep, arr, formations: [], rawIni: '' };
 
   const finish = () => {
     if (!plan.formations.length) {
       plan.formations = [
-        { id: uid(), callsign: 'Viper', type: 'F-16C', positions: [
+        { id: uid(), callsign: callsign, type: actype || 'F-16C', positions: [
           { seat: 1, pilot: '', aircraft: '' },
           { seat: 2, pilot: '', aircraft: '' }
         ]}
@@ -630,6 +657,9 @@ function viewFlightPlan(id) {
 
   let html = `<h2>${plan.title}</h2>
     <p>Fecha/Hora: ${plan.datetime || 'No definida'} Z</p>
+    <p>Sim: ${plan.simulator||'-'} | Teatro: ${plan.theater||'-'} | Rol: ${plan.role||'-'}</p>
+    <p>Avión: ${plan.actype||'-'} (${plan.count||'-'}) | Callsign: ${plan.callsign||'-'}</p>
+    <p>${plan.dep||'-'} → ${plan.arr||'-'}</p>
     <button class="btn btn-sm" onclick="editPlanDatetime('${plan.id}')">Editar fecha/hora</button>
     ${plan.notes ? `<p style="color:var(--accent)">${plan.notes}</p>` : ''}
     ${plan.steerpoints && plan.steerpoints.length ? `
