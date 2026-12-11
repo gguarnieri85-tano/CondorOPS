@@ -193,13 +193,36 @@ function renderDashboard(){
       <div class="stat"><div class="label">Aeronaves</div><div class="value">${state.aircraft.length}</div></div>
       <div class="stat"><div class="label">Pilotos</div><div class="value">${state.pilots.length}</div></div>
     </div>
-    <div class="card"><h2>Mapa de Situación <button class="btn btn-sm" style="float:right" onclick="loadAirportsOnMap()">Cargar Aeropuertos</button></h2><div id="map" style="height:520px"></div></div>
+    <div class="card">
+      <h2 style="margin:0 0 8px">Mapa de Situación</h2>
+      <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+        <button class="btn btn-sm" id="toggle-airports" onclick="toggleLayer('airports')">Aeropuertos</button>
+        <button class="btn btn-sm" id="toggle-bases" onclick="toggleLayer('bases')">Bases</button>
+        <button class="btn btn-sm" id="toggle-aircraft" onclick="toggleLayer('aircraft')">Aviones</button>
+      </div>
+      <div id="map" style="height:520px"></div>
+    </div>
   `;
   setTimeout(initMap, 50);
 }
 
 let mapInstance = null;
+
+let layerVisibility = { airports: true, bases: true, aircraft: true };
 let airportMarkers = [];
+let baseMarkers = [];
+let aircraftMarkers = [];
+
+function toggleLayer(layer) {
+  layerVisibility[layer] = !layerVisibility[layer];
+  const btn = document.getElementById('toggle-' + layer);
+  if (btn) btn.style.opacity = layerVisibility[layer] ? '1' : '0.5';
+  if (layer === 'airports') airportMarkers.forEach(m => m.getElement().style.display = layerVisibility.airports ? '' : 'none');
+  if (layer === 'bases') baseMarkers.forEach(m => m.getElement().style.display = layerVisibility.bases ? '' : 'none');
+  if (layer === 'aircraft') aircraftMarkers.forEach(m => m.getElement().style.display = layerVisibility.aircraft ? '' : 'none');
+}
+window.toggleLayer = toggleLayer;
+
 function initMap() {
   if (mapInstance) mapInstance.remove();
   mapInstance = new maplibregl.Map({
@@ -242,10 +265,11 @@ function initMap() {
     }
     const popupHtml = `<b>${g.base.name}</b> (${g.base.icao})<br>Aeronaves: ${g.count}<br>` +
       g.aircraft.map(a => `${a.registration} (${a.type})`).join('<br>');
-    new maplibregl.Marker({ element: el, anchor: 'center' })
+    const m = new maplibregl.Marker({ element: el, anchor: 'center' })
       .setLngLat([g.lon, g.lat])
       .setPopup(new maplibregl.Popup().setHTML(popupHtml))
       .addTo(mapInstance);
+    aircraftMarkers.push(m);
   });
 
   // Fit bounds to all aircraft
@@ -253,7 +277,7 @@ function initMap() {
     const bounds = coords.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
     mapInstance.fitBounds(bounds, { padding: 80, maxZoom: 6, duration: 800 });
   }
-  setTimeout(() => { loadAirportsOnMap(); setTimeout(loadNavaidsOnMap, 800); }, 500);
+  setTimeout(loadAirportsOnMap, 500);
 }
 
 async function loadAirportsOnMap() {
@@ -279,42 +303,6 @@ async function loadAirportsOnMap() {
   }
 }
 window.loadAirportsOnMap = loadAirportsOnMap;
-
-async function loadNavaidsOnMap() {
-  if (!mapInstance) return;
-  try {
-    const res = await fetch('https://davidmegginson.github.io/ourairports-data/navaids.csv');
-    const text = await res.text();
-    const lines = text.split('\n');
-    const header = lines[0].split(',').map(h => h.replace(/"/g,''));
-    const identIdx = header.indexOf('ident');
-    const latIdx = header.indexOf('latitude_deg');
-    const lonIdx = header.indexOf('longitude_deg');
-    const typeIdx = header.indexOf('type');
-    const nameIdx = header.indexOf('name');
-    const bounds = mapInstance.getBounds();
-    let count = 0;
-    for (let i = 1; i < lines.length && count < 200; i++) {
-      const cols = lines[i].split(',').map(c => c.replace(/"/g,''));
-      const lat = parseFloat(cols[latIdx]);
-      const lon = parseFloat(cols[lonIdx]);
-      if (isNaN(lat) || isNaN(lon)) continue;
-      if (lat < bounds.getSouth() || lat > bounds.getNorth() || lon < bounds.getWest() || lon > bounds.getEast()) continue;
-      const ident = cols[identIdx] || '';
-      const type = cols[typeIdx] || '';
-      const el = document.createElement('div');
-      const color = type.includes('VOR') ? '#f59e0b' : type.includes('NDB') ? '#10b981' : '#6366f1';
-      el.innerHTML = `<div style="background:${color};color:white;padding:1px 4px;border-radius:2px;font-size:8px;font-weight:bold;border:1px solid white" title="${ident} (${type})">${ident}</div>`;
-      new maplibregl.Marker({ element: el })
-        .setLngLat([lon, lat])
-        .setPopup(new maplibregl.Popup().setHTML(`<b>${ident}</b><br>${type}<br>${cols[nameIdx]||''}`))
-        .addTo(mapInstance);
-      count++;
-    }
-    console.log('Navaids loaded:', count);
-  } catch(e) { console.error('Navaids failed', e); }
-}
-window.loadNavaidsOnMap = loadNavaidsOnMap;
 
 function renderBases(){
   const admin = canEdit('bases');
