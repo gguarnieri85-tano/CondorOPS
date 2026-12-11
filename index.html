@@ -6,7 +6,7 @@
 <title>CondorOPS</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.css" />
-<link rel="stylesheet" href="style.css?v=20261209c" />
+<link rel="stylesheet" href="style.css?v=20261211a" />
 </head>
 <body>
 <div id="login-overlay">
@@ -27,7 +27,9 @@
 </div>
 <div class="app" id="main-app" style="display:none">
   <aside class="sidebar">
-    <div class="logo">Condor<span>OPS</span></div>
+    <div class="logo">Condor<span>OPS</span>
+    <button id="menu-toggle" style="float:right;background:none;border:none;color:#e2e8f0;font-size:1.4rem;cursor:pointer;margin-top:2px">☰</button>
+  </div>
     <nav class="nav">
       <button class="active" data-page="dashboard">Dashboard</button>
       <button data-page="bases">Bases Aéreas</button>
@@ -38,22 +40,27 @@
       <button data-page="briefing">Briefing / Kneeboard</button>
       <button data-page="calendar">Calendario</button>
     </nav>
+    <div class="user-info">
+      <div id="current-user-display">-</div>
+      <button class="btn btn-sm btn-outline" onclick="logout()">Salir</button>
+    </div>
   </aside>
   <main class="main">
-    <header class="header">
-      <div id="zulu-clock" style="font-family:monospace;font-size:1.1rem;font-weight:bold;color:var(--accent);margin-right:auto">--:--:-- Z</div>
+    <header class="topbar">
+      <div id="zulu-clock" style="font-family:monospace;font-size:1.1rem;font-weight:bold;color:var(--accent);min-width:140px">--:--:-- Z</div>
       <h1 id="page-title">Dashboard</h1>
-      <span id="user-role" class="badge badge-blue">-</span>
-      <button class="btn btn-sm btn-outline" onclick="logout()" style="margin-left:12px">Cerrar sesión</button>
     </header>
-    <div class="content" id="content"></div>
+    <div id="content"></div>
   </main>
 </div>
-<div class="modal" id="modal"><div class="modal-content" id="modal-content"></div></div>
+<div id="modal" class="modal">
+  <div class="modal-content" id="modal-content"></div>
+</div>
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
 <script src="config.js"></script>
-<script src="app.js?v=20261209c"></script>
+<script src="app.js"></script>
+<script src="main.js?v=20261211a"></script>
 </body>
 </html>
