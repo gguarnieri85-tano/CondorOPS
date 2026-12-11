@@ -116,10 +116,8 @@ async function load() {
     console.log('Loaded from Supabase:', state.bases.length, 'bases,', state.aircraft.length, 'aircraft');
 
     const total = state.bases.length + state.aircraft.length + state.pilots.length;
-    if (total === 0) {
-      console.log('Empty DB, seeding');
-      await seedData();
-    }
+    console.log('Database loaded. Total records:', total);
+    // NEVER auto-seed. Data is preserved.
   } catch(err) {
     console.error('Supabase load failed', err);
     overlay.innerHTML = '<div style="color:#f87171">Error al conectar con la base de datos</div><div style="margin-top:8px;font-size:0.85rem">Revisa la conexión e intenta de nuevo</div>';
@@ -161,7 +159,7 @@ async function seedData() {
   ];
   state.aircraft = [{id:'A1',type:'F-16C',registration:'CND-001',base:'LEMD',hours:1240,status:'available',lat:40.4719,lon:-3.5626}];
   state.pilots = [{id:'P1',name:'Cap. García',callsign:'Viper',qualifications:['F-16C'],currency:'2026-06-15',rank:'Capitán'}];
-  await save();
+  // seed disabled to protect data
 }
 
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
@@ -551,16 +549,9 @@ function renderMissions(){
 function openFlightPlanModal() {
   document.getElementById('modal-content').innerHTML = `
     <h2>Nuevo Plan de Vuelo</h2>
-    <input id="fp-title" placeholder="Título de la misión">
-    <div class="form-row">
-      <input id="fp-dep" placeholder="Dep (ICAO)" maxlength="4" style="text-transform:uppercase">
-      <input id="fp-arr" placeholder="Arr (ICAO)" maxlength="4" style="text-transform:uppercase">
-    </div>
-    <div class="form-row">
-      <input id="fp-dep-time" type="datetime-local" title="Hora salida (Z)">
-      <input id="fp-arr-time" type="datetime-local" title="Hora aterrizaje (Z)">
-    </div>
-    <p style="margin:12px 0 4px;font-size:0.9rem"><strong>Opcional: sube .ini de Falcon BMS</strong></p>
+    <input id="fp-title" placeholder="Título de la misión (o se toma del .ini)">
+    <input id="fp-datetime" type="datetime-local">
+    <p style="margin:12px 0 4px;font-size:0.9rem"><strong>Sube archivo .ini de Falcon BMS</strong></p>
     <input id="fp-file" type="file" accept=".ini,.txt" style="margin-bottom:12px">
     <div style="display:flex;gap:8px;margin-top:12px">
       <button class="btn" onclick="createFlightPlan()">Crear Plan</button>
@@ -573,12 +564,9 @@ window.openFlightPlanModal = openFlightPlanModal;
 
 function createFlightPlan() {
   const title = document.getElementById('fp-title').value.trim() || 'Plan sin título';
-  const dep = document.getElementById('fp-dep').value.toUpperCase().trim();
-  const arr = document.getElementById('fp-arr').value.toUpperCase().trim();
-  const depTime = document.getElementById('fp-dep-time').value;
-  const arrTime = document.getElementById('fp-arr-time').value;
+  const datetime = document.getElementById('fp-datetime').value;
   const fileInput = document.getElementById('fp-file');
-  const plan = { id: uid(), title, dep, arr, depTime, arrTime, datetime: depTime, formations: [], rawIni: '' };
+  const plan = { id: uid(), title, datetime, formations: [], rawIni: '' };
 
   const finish = () => {
     if (!plan.formations.length) {
@@ -641,10 +629,8 @@ function viewFlightPlan(id) {
   const pilotOptions = state.pilots.map(p => `<option value="${p.callsign}">${p.callsign} (${p.name})</option>`).join('');
 
   let html = `<h2>${plan.title}</h2>
-    <p><strong>Ruta:</strong> ${plan.dep || '-'} → ${plan.arr || '-'}</p>
-    <p><strong>Salida:</strong> ${plan.depTime ? plan.depTime.replace('T',' ') + ' Z' : '-'}</p>
-    <p><strong>Aterrizaje:</strong> ${plan.arrTime ? plan.arrTime.replace('T',' ') + ' Z' : '-'}</p>
-    <button class="btn btn-sm" onclick="editPlanRoute('${plan.id}')">Editar ruta/horarios</button>
+    <p>Fecha/Hora: ${plan.datetime || 'No definida'} Z</p>
+    <button class="btn btn-sm" onclick="editPlanDatetime('${plan.id}')">Editar fecha/hora</button>
     ${plan.notes ? `<p style="color:var(--accent)">${plan.notes}</p>` : ''}
     ${plan.steerpoints && plan.steerpoints.length ? `
       <details style="margin:8px 0">
@@ -720,22 +706,6 @@ function editPlanDatetime(planId) {
   }
 }
 window.editPlanDatetime = editPlanDatetime;
-
-function editPlanRoute(planId) {
-  const plan = state.missions.find(m => m.id === planId);
-  if (!plan) return;
-  const dep = prompt('Aeropuerto de salida (ICAO):', plan.dep || '');
-  const arr = prompt('Aeropuerto de aterrizaje (ICAO):', plan.arr || '');
-  const depTime = prompt('Hora salida (YYYY-MM-DDTHH:MM):', plan.depTime || '');
-  const arrTime = prompt('Hora aterrizaje (YYYY-MM-DDTHH:MM):', plan.arrTime || '');
-  if (dep !== null) plan.dep = dep.toUpperCase();
-  if (arr !== null) plan.arr = arr.toUpperCase();
-  if (depTime !== null) plan.depTime = depTime;
-  if (arrTime !== null) plan.arrTime = arrTime;
-  confirmAndSave();
-  viewFlightPlan(planId);
-}
-window.editPlanRoute = editPlanRoute;
 
 function renderPireps(){
   content.innerHTML = `
