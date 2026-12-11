@@ -954,3 +954,15 @@ document.querySelectorAll('.nav button').forEach(btn=>{
 });
 
 (async()=>{ await load(); render('dashboard'); })();
+
+// Mobile menu toggle
+document.getElementById("menu-toggle")?.addEventListener("click", () => {
+  document.querySelector(".sidebar").classList.toggle("open");
+});
+document.querySelectorAll(".nav button").forEach(btn => {
+  btn.addEventListener("click", () => {
+    if (window.innerWidth < 769) {
+      document.querySelector(".sidebar").classList.remove("open");
+    }
+  });
+});
