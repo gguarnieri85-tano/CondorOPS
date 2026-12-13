@@ -57,9 +57,9 @@ th { color: var(--text-muted); font-weight: 500; }
 
 .nav button .icon {
   display: inline-block;
-  width: 20px;
-  text-align: center;
+  width: 16px;
+  height: 16px;
   margin-right: 8px;
-  font-size: 1rem;
-  opacity: 0.85;
+  vertical-align: -2px;
+  opacity: 0.9;
 }
