@@ -86,62 +86,54 @@ async function lookupICAO(icao) {
 }
 
 async function load() {
-  // Show loading overlay immediately
   const overlay = document.createElement('div');
   overlay.id = 'db-loading';
   overlay.style.cssText = 'position:fixed;inset:0;background:#0f172a;color:#e2e8f0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:9999;font-family:system-ui';
-  overlay.innerHTML = '<div style="font-size:1.2rem;margin-bottom:8px">CondorOPS</div><div style="font-size:0.95rem">Sincronizando...</div>';
+  overlay.innerHTML = '<div style="font-size:1.2rem;margin-bottom:8px">CondorOPS</div><div style="font-size:0.95rem">Cargando base de datos...</div>';
   document.body.appendChild(overlay);
 
   try {
-    const [b,a,p,m,pr,e] = await Promise.all([
-      supabase.from('bases').select('*'),
-      supabase.from('aircraft').select('*'),
-      supabase.from('pilots').select('*'),
-      supabase.from('missions').select('*'),
-      supabase.from('pireps').select('*'),
-      supabase.from('events').select('*')
-    ]);
-
-    // Supabase OK - use it exclusively
-    state.bases = b.data || [];
-    state.aircraft = a.data || [];
-    state.pilots = p.data || [];
-    state.missions = m.data || [];
-    state.pireps = pr.data || [];
-    state.events = e.data || [];
-
-    // Overwrite local cache with DB data (never the other way)
-    safeSetItem(STORAGE_KEY, JSON.stringify(state));
-    console.log('Loaded from Supabase:', state.bases.length, 'bases,', state.aircraft.length, 'aircraft');
-
-    const total = state.bases.length + state.aircraft.length + state.pilots.length;
-    console.log('Database loaded. Total records:', total);
-    // NEVER auto-seed. Data is preserved.
+    const { data, error } = await supabase.from('condorops').select('data').eq('id', 1).single();
+    if (error) throw error;
+    if (data && data.data) {
+      const d = data.data;
+      state.bases = d.bases || [];
+      state.aircraft = d.aircraft || [];
+      state.pilots = d.pilots || [];
+      state.missions = d.missions || [];
+      state.pireps = d.pireps || [];
+      state.events = d.events || [];
+      safeSetItem(STORAGE_KEY, JSON.stringify(state));
+      console.log('Loaded from Supabase single document');
+    } else {
+      console.log('No data yet');
+    }
   } catch(err) {
-    console.error('Supabase load failed', err);
-    overlay.innerHTML = '<div style="color:#f87171">Error al conectar con la base de datos</div><div style="margin-top:8px;font-size:0.85rem">Revisa la conexión e intenta de nuevo</div>';
-    // Do NOT fall back to cache in a way that can overwrite later
-    return;
+    console.error('Load failed', err);
+    overlay.innerHTML = '<div style="color:#f87171">Error al cargar</div><div style="margin-top:8px;font-size:0.85rem">' + (err.message || err) + '</div>';
+    await new Promise(r => setTimeout(r, 2000));
   } finally {
-    // Remove overlay only after load finishes
     overlay.remove();
   }
 }
 
 async function save() {
   safeSetItem(STORAGE_KEY, JSON.stringify(state));
-  if (!canEdit('bases') && !canEdit('aircraft') && !canEdit('pilots')) return;
   try {
-    if (state.bases.length) await supabase.from('bases').upsert(state.bases);
-    if (state.aircraft.length) await supabase.from('aircraft').upsert(state.aircraft);
-    if (state.pilots.length) await supabase.from('pilots').upsert(state.pilots);
-    if (state.events.length) await supabase.from('events').upsert(state.events);
-    if (state.pireps.length) await supabase.from('pireps').upsert(state.pireps);
-    if (state.missions.length) await supabase.from('missions').upsert(state.missions);
-    console.log('Saved to database');
+    const payload = {
+      bases: state.bases,
+      aircraft: state.aircraft,
+      pilots: state.pilots,
+      missions: state.missions,
+      pireps: state.pireps,
+      events: state.events
+    };
+    const { error } = await supabase.from('condorops').upsert({ id: 1, data: payload, updated_at: new Date().toISOString() });
+    if (error) throw error;
+    console.log('Saved to Supabase');
   } catch(e) {
     console.error('Save failed', e);
+    alert('Error al guardar: ' + (e.message || e));
   }
 }
 
